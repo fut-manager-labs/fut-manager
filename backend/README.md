@@ -1,6 +1,6 @@
 # Fut Manager — backend
 
-A API FastAPI e o menu de terminal usam as regras de `futebol.py` e `contas.py`. O SQLAlchemy mapeia 14 tabelas no MySQL. Para iniciar um ambiente já configurado, consulte o [guia de retomada](../README.md#retomar-o-projeto-no-windows).
+A API FastAPI e o menu de terminal usam as regras de `futebol.py` e `contas.py`. O SQLAlchemy mapeia 15 tabelas no MySQL. Para iniciar um ambiente já configurado, consulte o [guia de retomada](../README.md#retomar-o-projeto-no-windows).
 
 ## Preparar o ambiente
 
@@ -65,6 +65,7 @@ Este procedimento pressupõe as tabelas esportivas originais. Faça backup, paus
 .\.venv\Scripts\python.exe migrate_accounts.py
 .\.venv\Scripts\python.exe migrate_membership.py
 .\.venv\Scripts\python.exe migrate_matches.py
+.\.venv\Scripts\python.exe migrate_invites.py
 .\.venv\Scripts\python.exe check_db.py
 ```
 
@@ -92,6 +93,19 @@ A migração adiciona `accounts`, `group_access`, `login_sessions` e `first_acce
 - A API responde com 401 para sessão ausente ou expirada, 403 para papel insuficiente e 404 para grupo sem vínculo. O menu exige login e consulta o papel antes de executar cada opção.
 
 Use o proxy do Vite em desenvolvimento e faça as chamadas de escrita na mesma origem. No Swagger, autentique-se com `POST /auth/login` antes de usar as rotas protegidas. Antes de publicar na VPS, configure HTTPS, `COOKIE_SECURE=1`, limites de tentativas, validação de e-mail e recuperação de senha.
+
+## Convites por link
+
+Para atualizar a partir da etapa 7, aplique apenas `migrate_invites.py`, execute `check_db.py` e reinicie a API. A migração cria `group_invites` e pode ser repetida sem invalidar convites.
+
+| Método | Rota | Comportamento |
+| --- | --- | --- |
+| GET | `/grupos/{grupo_id}/convite` | Administrador consulta se existe um link ativo |
+| POST | `/grupos/{grupo_id}/convite` | Administrador cria ou substitui o link e recebe o token uma única vez |
+| DELETE | `/grupos/{grupo_id}/convite` | Administrador revoga o link e preserva os membros |
+| POST | `/convites/aceitar` | Conta autenticada envia `{"token":"…"}` e recebe o grupo com seu papel |
+
+O frontend lê o token do fragmento da URL e o envia no corpo da requisição. A tabela guarda apenas o hash. Cada grupo tem no máximo um link ativo, reutilizável até revogação ou substituição. A API determina o grupo pelo convite e concede apenas `consulta` a novos membros. O vínculo existente é preservado. Um token desconhecido ou revogado retorna 404.
 
 ## Categorias de atletas
 
@@ -256,7 +270,7 @@ Para testar o fluxo: cadastre atletas, sorteie dois times, confirme a gravação
 .\.venv\Scripts\python.exe check_db.py
 ```
 
-O comando executa `SELECT 1`, consulta `SELECT DATABASE()` e inspeciona as 14 tabelas mapeadas. Verifica colunas, tipos, nulabilidade, valores padrão, autoincremento e chaves primárias e estrangeiras. Aceita tabelas extras e relata colunas extras nas tabelas mapeadas. Retorna código `0` no sucesso ou `1` para falhas e divergências. A verificação é somente leitura.
+O comando executa `SELECT 1`, consulta `SELECT DATABASE()` e inspeciona as 15 tabelas mapeadas. Verifica colunas, tipos, nulabilidade, valores padrão, autoincremento e chaves primárias e estrangeiras. Aceita tabelas extras e relata colunas extras nas tabelas mapeadas. Retorna código `0` no sucesso ou `1` para falhas e divergências. A verificação é somente leitura.
 
 ## Testes sem MySQL
 

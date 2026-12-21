@@ -31,6 +31,14 @@ class GroupAccess(Base):
     permission = mapped_column(String(20), nullable=False)
 
 
+class GroupInvite(Base):
+    __tablename__ = "group_invites"
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id = mapped_column(Integer, ForeignKey("football_groups.id", name="fk_invite_group"),
+                             nullable=False, unique=True)
+    token_hash = mapped_column(String(64), nullable=False, unique=True)
+
+
 class LoginSession(Base):
     __tablename__ = "login_sessions"
     id = mapped_column(Integer, primary_key=True, autoincrement=True)

@@ -11,6 +11,7 @@ O React exibe os dados do grupo selecionado. A API valida as permissões em cada
 | `/partidas` | Histórico de partidas | Consultar partidas, registrar resultados ou corrigir estatísticas |
 | `/artilharia` | Artilharia | Conferir a classificação por gols e vitórias |
 | `/acessos` | Acessos | Gerenciar as permissões como administrador do grupo |
+| `/convite#…` | Convite | Entrar no grupo após autenticação |
 
 ## Registrar uma partida
 
@@ -57,6 +58,16 @@ Abra **Artilharia** para consultar os gols, jogos e vitórias do grupo seleciona
 O primeiro acesso exige o código local da [migração de contas](../backend/README.md#contas-e-permissões). As contas seguintes podem ser criadas na tela de login. O administrador concede, altera e remove permissões em **Acessos** no grupo selecionado. Cada conta só vê os próprios grupos. O mesmo usuário pode ter papéis diferentes em cada grupo.
 
 O botão **Sair** encerra a sessão. O navegador guarda o último grupo por conta. O cookie de sessão é gerenciado pela API, sem salvar senhas ou tokens no armazenamento local.
+
+## Convites por link
+
+1. Como administrador, selecione o grupo e abra **Acessos → Gerar link → Criar convite**.
+2. Clique em **Copiar link** ou copie o texto do campo. O link completo aparece somente na tela que o gerou. Quem tiver o link poderá entrar até que você o substitua ou revogue.
+3. Para testar em `127.0.0.1`, cole o link em uma janela anônima no mesmo computador. Entre com outra conta ou crie uma. O painel abre no grupo do convite, com acesso de consulta para novos participantes.
+4. Na janela do administrador, atualize a lista de acessos. Edite o papel do participante se ele for organizar jogos. Reabrir o link mantém essa permissão.
+5. Use **Revogar link** para impedir novas entradas. Para retirar um membro que conhece o convite, revogue ou substitua o link e depois remova o acesso individual.
+
+Para compartilhar pelo WhatsApp com pessoas em outros aparelhos, gere o convite usando o endereço público da aplicação após o deploy. A rota `/convite` precisa servir o `index.html` do React. O envio da mensagem fica a cargo do administrador.
 
 ## Executar no Windows
 

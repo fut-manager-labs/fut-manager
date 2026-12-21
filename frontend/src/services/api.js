@@ -43,6 +43,7 @@ export const contasApi = {
 
 export const gruposApi = {
   listar: () => request("/grupos"),
+  aceitarConvite: (token) => enviar("/convites/aceitar", { token }),
   salvar: (nome, id) =>
     request(id ? `/grupos/${id}` : "/grupos", {
       method: id ? "PATCH" : "POST",
@@ -56,6 +57,10 @@ export function createApi(grupoId) {
   const post = (path, data) =>
     scoped(path, { method: "POST", body: JSON.stringify(data) });
   return {
+    convite: () => request(`/grupos/${grupoId}/convite`),
+    gerarConvite: () => enviar(`/grupos/${grupoId}/convite`),
+    revogarConvite: () =>
+      request(`/grupos/${grupoId}/convite`, { method: "DELETE" }),
     acessos: () => request(`/grupos/${grupoId}/acessos`),
     adicionar: (data) => enviar(`/grupos/${grupoId}/acessos`, data),
     alterar: (id, papel) =>

@@ -1,11 +1,12 @@
-import { useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import Login from "./pages/Login.jsx";
 import Acessos from "./pages/Acessos.jsx";
 import { contasApi, gruposApi, createApi } from "./services/api.js";
 import { useResource } from "./hooks/useResource.js";
 import { ResourceState } from "./components/Shared.jsx";
 import GroupSelector from "./components/GroupSelector.jsx";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import AceitarConvite from "./pages/AceitarConvite.jsx";
 import {
   LayoutDashboard,
   Users,
@@ -34,8 +35,15 @@ const links = [
   ["/acessos", "Acessos", UserCog],
 ];
 export default function App() {
+  const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
+  const convite = pathname === "/convite";
   const sessao = useResource(contasApi.sessao);
   const { setData } = sessao;
+  const concluirConvite = useCallback((grupo) => {
+    setData((atual) => ({ ...atual, entrada: grupo }));
+    navigate("/", { replace: true });
+  }, [navigate, setData]);
   useEffect(() => {
     const expirar = () => setData({ conta: null });
     window.addEventListener("sessao-expirada", expirar);
@@ -51,20 +59,30 @@ export default function App() {
   if (!conta)
     return (
       <Login
+        convite={convite}
         primeiro={sessao.data?.primeiro_acesso}
         onLogin={(conta) => setData({ conta })}
+      />
+    );
+  if (convite)
+    return (
+      <AceitarConvite
+        key={hash}
+        token={hash.slice(1)}
+        concluir={concluirConvite}
       />
     );
   return (
     <Painel
       key={conta.id}
       conta={conta}
+      entrada={sessao.data.entrada}
       aoSair={() => setData({ conta: null })}
     />
   );
 }
 
-function Painel({ conta, aoSair }) {
+function Painel({ conta, aoSair, entrada }) {
   const storageKey = "fut-manager.grupo." + conta.id;
   const [erro, setErro] = useState("");
   async function sair() {
@@ -78,6 +96,7 @@ function Painel({ conta, aoSair }) {
   const resource = useResource(gruposApi.listar);
   const grupos = resource.data || [];
   const [selected, setSelected] = useState(() => {
+    if (entrada) return entrada.id;
     try {
       return Number(localStorage.getItem(storageKey));
     } catch {
@@ -85,6 +104,16 @@ function Painel({ conta, aoSair }) {
     }
   });
   const grupo = grupos.find((g) => g.id === selected) || grupos[0];
+  const [mostrarEntrada, setMostrarEntrada] = useState(Boolean(entrada));
+  useEffect(() => {
+    if (selected) {
+      try {
+        localStorage.setItem(storageKey, String(selected));
+      } catch {
+        /* A seleção continua válida nesta aba. */
+      }
+    }
+  }, [selected, storageKey]);
   const grupoId = grupo?.id;
   const admin = grupo?.papel === "administrador";
   const editar = admin || grupo?.papel === "organizador";
@@ -97,12 +126,8 @@ function Painel({ conta, aoSair }) {
   );
   const api = useMemo(() => (grupoId ? createApi(grupoId) : null), [grupoId]);
   function selecionar(id) {
+    setMostrarEntrada(false);
     setSelected(id);
-    try {
-      localStorage.setItem(storageKey, String(id));
-    } catch {
-      /* A seleção continua válida nesta aba. */
-    }
   }
   function salvo(atual) {
     resource.setData((lista) =>
@@ -169,6 +194,11 @@ function Painel({ conta, aoSair }) {
         </div>
         <main id="conteudo">
           <ResourceState {...resource} />
+          {mostrarEntrada && grupo?.id === entrada.id && (
+            <div className="notice success" role="status">
+              Você está no grupo {grupo.nome} com acesso de {grupo.papel}.
+            </div>
+          )}
           {erro && (
             <p role="alert" className="notice error">
               {erro}
@@ -179,8 +209,8 @@ function Painel({ conta, aoSair }) {
               <Users size={38} />
               <h2>Seu primeiro grupo</h2>
               <p>
-                Use o botão + no topo para criar um grupo ou informe seu e-mail
-                ao administrador de um grupo existente.
+                Use o botão + para criar um grupo ou peça um convite ao
+                administrador de um grupo existente.
               </p>
               <p>{conta.email}</p>
               <button className="button secondary" onClick={resource.reload}>

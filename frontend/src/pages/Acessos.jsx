@@ -2,6 +2,7 @@ import { useState } from "react";
 import { UserPlus, Pencil, UserMinus } from "lucide-react";
 import { PageHeader, ResourceState } from "../components/Shared.jsx";
 import GroupDialog from "../components/GroupDialog.jsx";
+import ConviteGrupo from "../components/ConviteGrupo.jsx";
 import { useResource } from "../hooks/useResource.js";
 
 const papeis = {
@@ -63,6 +64,7 @@ export default function Acessos({ api, conta, grupo }) {
           <p>Também exclui registros, renomeia o grupo e gerencia acessos.</p>
         </article>
       </div>
+      <ConviteGrupo api={api} grupo={grupo} />
       {aviso && (
         <div className="notice success" role="status">
           {aviso}
@@ -151,7 +153,8 @@ export default function Acessos({ api, conta, grupo }) {
           {remover ? (
             <p>
               A pessoa perderá o acesso ao grupo {grupo.nome}. Os atletas e o
-              histórico serão preservados.
+              histórico serão preservados. Se houver um convite ativo, revogue
+              o link para impedir que ela volte a entrar por ele.
             </p>
           ) : (
             <label>
