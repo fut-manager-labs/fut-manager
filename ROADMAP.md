@@ -1,6 +1,6 @@
 # Planejamento do Fut Manager
 
-**Atualizado em 21/12/2026.** As etapas 1 a 7 estão implementadas. A próxima entrega é o convite por link, seguida da preparação da VPS.
+**Atualizado em 21/12/2026.** As etapas 1 a 8 estão implementadas. A próxima entrega é a preparação da VPS.
 
 | Etapa | Entrega | Estado |
 | --- | --- | --- |
@@ -10,8 +10,8 @@
 | 5 | Mensalistas e avulsos | Concluída |
 | 6 | Participação, placar, gols, assistências e avaliações | Concluída |
 | 7 | Artilharia por gols e vitórias | Concluída |
-| 8 | Convites por link | Próxima |
-| 9 | Deploy na VPS | Planejada |
+| 8 | Convites por link | Concluída |
+| 9 | Deploy na VPS | Próxima |
 
 A [documentação principal](README.md) reúne os comandos de inicialização e testes.
 
@@ -75,15 +75,10 @@ da posição na data de cada sorteio. Nenhuma migração de banco é necessária
 
 ## Etapa 8 — convites por link para entrar em um grupo
 
-Hoje, o administrador adiciona uma conta pelo e-mail em **Acessos**. O convite por link está planejado para complementar esse fluxo.
-
-- Na aba **Acessos**, o administrador poderá gerar um link para o grupo selecionado e copiá-lo para compartilhar pelo WhatsApp.
-- Quem abrir o convite poderá criar uma conta ou entrar com uma conta existente. Após a autenticação, entrará automaticamente no grupo com permissão de **consulta**.
-- O administrador poderá promover a pessoa a **organizador** pela aba **Acessos**.
-- Se a pessoa já fizer parte do grupo, abrir o link novamente preservará sua permissão atual e não criará um vínculo duplicado.
-- O convite dará acesso apenas ao grupo indicado. O administrador poderá revogar o link para impedir novas entradas.
-
-Para validar a entrega, testar o primeiro cadastro pelo link, o login de uma conta existente, a reabertura por um organizador e o uso de um link revogado. Confirmar que o convite não concede acesso a outros grupos.
+- Em **Acessos**, o administrador gera, copia, substitui ou revoga um convite por grupo. Também pode continuar adicionando contas pelo e-mail.
+- Ao abrir o link, a pessoa entra no grupo após o cadastro ou login. Quem já tem sessão ativa entra diretamente.
+- Novos integrantes recebem acesso de **consulta**. O administrador pode promovê-los a **organizador**. A reabertura preserva o papel atual e evita vínculos duplicados.
+- A revogação impede novas entradas pelo link e preserva os integrantes atuais. Veja [como testar localmente](frontend/README.md#convites-por-link).
 
 ## Etapa 9 — deploy na VPS
 

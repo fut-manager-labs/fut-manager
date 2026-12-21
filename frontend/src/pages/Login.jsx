@@ -4,7 +4,7 @@ import Football from "../components/Football.jsx";
 import { ErrorMessage } from "../components/Shared.jsx";
 import { contasApi } from "../services/api.js";
 
-export default function Login({ primeiro = false, onLogin }) {
+export default function Login({ primeiro = false, convite = false, onLogin }) {
   const [cadastro, setCadastro] = useState(primeiro);
   const [visivel, setVisivel] = useState(false);
   const [erro, setErro] = useState("");
@@ -54,7 +54,7 @@ export default function Login({ primeiro = false, onLogin }) {
         </div>
         <div className="auth-form">
           <p className="eyebrow">
-            {primeiro ? "PRIMEIRO ACESSO" : "MINHA CONTA"}
+            {primeiro ? "PRIMEIRO ACESSO" : convite ? "CONVITE DE GRUPO" : "MINHA CONTA"}
           </p>
           <h2>
             {primeiro
@@ -66,9 +66,11 @@ export default function Login({ primeiro = false, onLogin }) {
           <p className="hint">
             {primeiro
               ? "Esta conta vai administrar os grupos já cadastrados."
-              : cadastro
-                ? "Depois do cadastro, crie seu grupo ou solicite acesso a um administrador."
-                : "Entre para acessar seus grupos e acompanhar os jogos."}
+              : convite
+                ? "Entre ou crie sua conta para acessar o grupo do convite. Novos participantes entram com acesso de consulta."
+                : cadastro
+                  ? "Depois do cadastro, crie seu grupo ou solicite acesso a um administrador."
+                  : "Entre para acessar seus grupos e acompanhar os jogos."}
           </p>
           <form onSubmit={enviar} key={String(cadastro)}>
             <fieldset disabled={busy}>

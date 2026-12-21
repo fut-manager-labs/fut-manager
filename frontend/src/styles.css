@@ -1773,6 +1773,34 @@ main.auth-page {
   margin: 7px 0 0;
   line-height: 1.5;
 }
+.invite-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-bottom: 24px;
+  overflow-wrap: anywhere;
+}
+.invite-panel h2,
+.invite-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.invite-panel h2,
+.invite-panel p {
+  margin: 0;
+}
+.invite-panel input {
+  width: 100%;
+  min-width: 0;
+}
+.invite-panel .button {
+  justify-self: start;
+}
+.auth-page .invite-panel {
+  width: min(100%, 520px);
+}
 .access-list {
   list-style: none;
   padding: 0;

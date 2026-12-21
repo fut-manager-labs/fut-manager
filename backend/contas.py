@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 import futebol
 from db import engine
 from migrate_accounts import CODE_FILE
-from models import Account, FirstAccess, FootballGroup, GroupAccess, LoginSession
+from models import Account, FirstAccess, FootballGroup, GroupAccess, GroupInvite, LoginSession
 
 router = APIRouter(tags=['Contas'])
 Papel = Literal['administrador', 'organizador', 'consulta']
@@ -49,6 +49,11 @@ class Permissao(BaseModel):
 
 class NovoAcesso(Permissao):
     email: EmailStr = Field(max_length=254)
+
+
+class Convite(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    token: SecretStr = Field(min_length=43, max_length=43)
 
 
 def agora():
@@ -235,3 +240,52 @@ def modificar(grupo_id: int, usuario_id: int, entrada: Permissao, conta=Depends(
 @router.delete('/grupos/{grupo_id}/acessos/{usuario_id}', status_code=204)
 def remover(grupo_id: int, usuario_id: int, conta=Depends(exigir_conta)):
     alterar_acesso(grupo_id, usuario_id, conta)
+
+
+@router.get('/grupos/{grupo_id}/convite')
+def estado_convite(grupo_id: int, conta=Depends(exigir_conta)):
+    with futebol.SessionLocal() as session:
+        conferir_acesso(session, conta.id, grupo_id, 'administrador')
+        convite = session.scalar(select(GroupInvite.id).where(GroupInvite.group_id == grupo_id))
+        return dict(ativo=convite is not None)
+
+
+@router.post('/grupos/{grupo_id}/convite', status_code=201)
+def criar_convite(grupo_id: int, conta=Depends(exigir_conta)):
+    with futebol.SessionLocal.begin() as session:
+        administrar(session, conta, grupo_id)
+        convite = session.scalar(select(GroupInvite).where(GroupInvite.group_id == grupo_id))
+        token = secrets.token_urlsafe(32)
+        if convite:
+            convite.token_hash = resumo(token)
+        else:
+            session.add(GroupInvite(group_id=grupo_id, token_hash=resumo(token)))
+        return dict(token=token)
+
+
+@router.delete('/grupos/{grupo_id}/convite', status_code=204)
+def revogar_convite(grupo_id: int, conta=Depends(exigir_conta)):
+    with futebol.SessionLocal.begin() as session:
+        administrar(session, conta, grupo_id)
+        session.execute(delete(GroupInvite).where(GroupInvite.group_id == grupo_id))
+
+
+@router.post('/convites/aceitar')
+def aceitar_convite(entrada: Convite, conta=Depends(exigir_conta)):
+    token_hash = resumo(entrada.token.get_secret_value())
+    with futebol.SessionLocal.begin() as session:
+        # A mesma ordem de bloqueio de administrar() evita corridas com a revogação.
+        grupo_id = session.scalar(select(GroupInvite.group_id).where(GroupInvite.token_hash == token_hash))
+        if grupo_id is None:
+            raise futebol.NaoEncontrado('Convite inválido ou revogado.')
+        grupo = session.get(FootballGroup, grupo_id, with_for_update=True)
+        convite = session.scalar(select(GroupInvite).where(
+            GroupInvite.group_id == grupo_id, GroupInvite.token_hash == token_hash).with_for_update())
+        if not grupo or not convite:
+            raise futebol.NaoEncontrado('Convite inválido ou revogado.')
+        acesso = session.scalar(select(GroupAccess).where(
+            GroupAccess.group_id == grupo_id, GroupAccess.account_id == conta.id).with_for_update())
+        if not acesso:
+            acesso = GroupAccess(group_id=grupo_id, account_id=conta.id, permission='consulta')
+            session.add(acesso)
+        return dict(id=grupo.id, nome=grupo.name, papel=acesso.permission)
