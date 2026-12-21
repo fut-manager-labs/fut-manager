@@ -88,7 +88,7 @@ def main():
             for difference in differences:
                 print(f"- {difference}")
             return 1
-        print(f"Conexão OK: {selected}. As oito tabelas correspondem aos modelos.")
+        print(f"Conexão OK: {selected}. As {len(Base.metadata.tables)} tabelas correspondem aos modelos.")
         return 0
     except ValueError as error:
         print(f"Configuração inválida: {error}", file=sys.stderr)

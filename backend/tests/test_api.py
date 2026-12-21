@@ -10,6 +10,9 @@ from sqlalchemy.pool import StaticPool
 import futebol
 from db import Base
 from main import app
+from models import Account, GroupAccess, LoginSession, FirstAccess, FootballGroup
+import contas
+from datetime import timedelta
 from models import Position, User, Role, PlayerMatchRating, Team, MatchHistory, MatchTeam, TeamPlayer
 
 
@@ -25,6 +28,14 @@ class ApiTests(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine)
         with self.sessions.begin() as session:
+            session.add(Account(id=1, name='Admin', email='admin@example.com',
+                                password_hash='indisponivel'))
+            session.add(FirstAccess(id=1, code_hash=None))
+            session.add(FootballGroup(id=1, name='Futebol da semana'))
+            session.flush()
+            session.add(GroupAccess(group_id=1, account_id=1, permission='administrador'))
+            session.add(LoginSession(account_id=1, token_hash=contas.resumo('sessao-teste'),
+                                     expires_at=contas.agora()+timedelta(hours=1)))
             session.add_all([Position(id=1, position_title='Goleiro'),
                              Position(id=6, position_title='Linha')])
         patcher = patch.object(futebol, 'SessionLocal', self.sessions)
@@ -32,6 +43,7 @@ class ApiTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.addCleanup(self.engine.dispose)
         self.client = TestClient(app)
+        self.client.cookies.set(contas.COOKIE, "sessao-teste", domain="testserver.local", path="/")
         self.addCleanup(self.client.close)
 
     def test_cadastra_e_lista_com_persistencia(self):
@@ -121,8 +133,11 @@ class ApiTests(unittest.TestCase):
         ids = [self.criar_atleta(str(i), 1 if i < 2 else 6, 5 + i) for i in range(4)]
         response = self.client.post('/times/sorteio', json={
             'atleta_ids': ids, 'nomes': ['Azul', 'Branco']})
+        self.assertEqual(response.status_code, 200, response.text)
+        response = self.client.post('/times/confirmacao', json=dict(confirmado=True, times=[
+            dict(nome=t['nome'], atleta_ids=[a['id'] for a in t['atletas']]) for t in response.json()['times']]))
         self.assertEqual(response.status_code, 201, response.text)
-        return ids, response.json()['times']
+        return ids, response.json()
 
     def preparar_partida(self):
         ids, times = self.preparar_times()
@@ -297,6 +312,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(registro.json()['times']), 2)
         self.assertEqual(len(registro.json()['avaliacoes']), 1)
         self.assertEqual(self.client.get(f"/atletas/{ids[0]}").json()['rating'], 7)
+
+    def test_excluir_partidas_e_times_libera_exclusao_do_atleta(self):
+        ids, times, partida = self.preparar_partida()
+        self.client.put(f'/partidas/{partida}/avaliacoes/{ids[0]}', json={'nota': 9})
+        self.assertEqual(self.client.delete(f'/atletas/{ids[0]}').status_code, 409)
+        self.assertEqual(self.client.delete(f'/partidas/{partida}').status_code, 204)
+        # A partida é removida, mas a composição dos times continua protegida.
+        self.assertEqual(self.client.delete(f'/atletas/{ids[0]}').status_code, 409)
+        for time in times:
+            self.assertEqual(self.client.delete(f"/times/{time['id']}").status_code, 204)
+        self.assertEqual(self.client.delete(f'/atletas/{ids[0]}').status_code, 204)
+        self.assertEqual(self.client.get(f'/atletas/{ids[0]}').status_code, 404)
+        self.assertEqual(len(self.client.get('/atletas').json()), len(ids) - 1)
 
     def test_exclusao_time_partida_inexistentes(self):
         for rota in ('/times/999', '/partidas/999'):

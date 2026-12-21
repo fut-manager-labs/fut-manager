@@ -2,6 +2,9 @@
 
 from datetime import datetime
 
+from getpass import getpass
+from fastapi import HTTPException
+import contas
 import futebol
 
 from sqlalchemy import select
@@ -9,6 +12,19 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from db import SessionLocal
 from models import Position, Role, User
+
+def escolher_categoria(edicao=False):
+    padrao = 'manter atual' if edicao else 'avulso'
+    while True:
+        valor = input(f'Categoria [M]ensalista ou [A]vulso (Enter para {padrao}): ').strip().lower()
+        if not valor:
+            return futebol.NAO_INFORMADO if edicao else 'avulso'
+        if valor in ('m', 'mensalista'):
+            return 'mensalista'
+        if valor in ('a', 'avulso'):
+            return 'avulso'
+        print('Opção inválida. Digite M ou A.')
+
 
 def cadastrar():
     while True:
@@ -49,7 +65,7 @@ def cadastrar():
                     print('Digite uma nota válida de 0 a 10.')
             
             try:
-                futebol.cadastrar_atleta(nome, int(posicao_string), nota_inicial)
+                futebol.cadastrar_atleta(nome, int(posicao_string), nota_inicial, escolher_categoria())
             except ValueError as erro:
                 print(f'Cadastro não concluído: {erro}')
                 continue
@@ -71,6 +87,7 @@ def consultar_atletas():
         registros = session.execute(
             select(User.id, User.username, Position.position_title)
             .outerjoin(Position, User.current_position_id == Position.id)
+            .where(User.group_id == futebol.grupo_ativo.get())
             .order_by(User.id)
         ).all()
         return [
@@ -98,6 +115,7 @@ def exibir_atleta(atleta):
     nota = 'Sem avaliações' if atleta['nota'] is None else f"{atleta['nota']:.1f}"
     inicial = 'Não informada' if atleta['nota_inicial'] is None else f"{atleta['nota_inicial']:.1f}"
     print(f"  Função: {atleta['funcao']} | Posição anterior: {atleta['anterior']} | Nota: {nota} | Cadastro: {atleta['criado_em']}")
+    print(f"  Categoria: {atleta['categoria'].capitalize()}")
     print(f'  Habilidade inicial: {inicial}')
 
 
@@ -117,11 +135,20 @@ def pesquisar_atleta():
     exibir_atleta(atleta)
 
 
-def menu():
+def trocar_grupo(conta_id):
+    for grupo in futebol.listar_grupos(conta_id):
+        print(f"{grupo['id']}. {grupo['nome']}")
+    ident = ler_inteiro('ID do grupo (0 cancela): ')
+    if ident:
+        contas.autorizar(conta_id, ident)
+        futebol.grupo_ativo.set(ident)
+
+
+def menu(conta_id):
     while True:
-        print("\nMenu do futebol semanal\n"
+        print(f"\nMenu do futebol semanal | Grupo {futebol.grupo_ativo.get()}\n0. Trocar grupo\n"
               "1. Cadastrar atleta\n2. Listar atletas\n3. Excluir atleta\n"
-              "4. Sortear e salvar times\n5. Editar atleta\n"
+              "4. Sortear times e confirmar\n5. Editar atleta\n"
               "6. Listar times\n7. Registrar partida e placar\n"
               "8. Listar partidas e avaliações\n9. Avaliar atleta em partida\n"
               "10. Consultar posições e funções\n11. Pesquisar atleta por ID\n"
@@ -143,7 +170,7 @@ def menu():
             else:
                 continue
 
-        acoes = {1: cadastrar, 2: listar, 3: deletar, 4: criar_times,
+        acoes = {0: lambda: trocar_grupo(conta_id), 1: cadastrar, 2: listar, 3: deletar, 4: criar_times,
                  5: editar, 6: listar_times, 7: registrar_partida,
                  8: listar_partidas, 9: avaliar, 10: listar_referencias,
                  11: pesquisar_atleta, 12: deletar_time, 13: deletar_partida}
@@ -151,7 +178,17 @@ def menu():
             print("Digite uma opção válida ")
             continue
         try:
+            if opcao:
+                if opcao in (3, 12, 13):
+                    minimo = 'administrador'
+                elif opcao in (1, 4, 5, 7, 9):
+                    minimo = 'organizador'
+                else:
+                    minimo = 'consulta'
+                contas.autorizar(conta_id, futebol.grupo_ativo.get(), minimo)
             acoes[opcao]()
+        except HTTPException as erro:
+            print(erro.detail)
         except ValueError as erro:
             print(f"Operação não concluída: {erro}")
         except SQLAlchemyError:
@@ -253,7 +290,7 @@ def editar():
     posicao = escolher_referencia(Position)
     print('Função:')
     funcao = escolher_referencia(Role, opcional=True)
-    futebol.editar_atleta(ident, nome, posicao, funcao)
+    futebol.editar_atleta(ident, nome, posicao, funcao, escolher_categoria(edicao=True))
     print('Atleta atualizado. A mudança de posição foi registrada.')
 
 
@@ -268,14 +305,23 @@ def criar_times():
     selecao = input('IDs dos participantes separados por vírgula (ENTER para todos): ').strip()
     ids = [int(item.strip()) for item in selecao.split(',')] if selecao else [a['Id'] for a in consultar_atletas()]
     nomes = [input('Nome do time 1: '), input('Nome do time 2: ')]
-    times = futebol.sortear_times(ids, nomes)
-    for ident, nome, atletas, resumo in times:
-        print(f'Time salvo: ID {ident} | {nome} | ' + ', '.join(atletas))
-        print(f"  Rating total: {resumo['total']:.1f} | Média: {resumo['total'] / resumo['quantidade']:.1f}")
-        if resumo['sem_rating']:
-            print('  Sem rating: usado 5.0 apenas neste sorteio para ' + ', '.join(resumo['sem_rating']))
-    diferenca = abs(times[0][3]['total'] - times[1][3]['total'])
-    print(f'Diferença entre os totais: {diferenca:.1f} (menor possível com estes participantes).')
+    previa = futebol.previa_sorteio(ids, nomes)
+    for time in previa['times']:
+        print(f"Prévia: {time['nome']}")
+        for atleta in time['atletas']:
+            nota = f"{atleta['rating']:.1f}" if atleta.get('rating') is not None else '5.0 (referência)'
+            print(f"  {atleta.get('posicao', 'Linha')} | {atleta['nome']} | {nota}")
+        print(f"  Rating total: {time['rating_total']:.1f} | Média: {time['rating_medio']:.1f}")
+        if time['sem_rating']:
+            print('  Sem rating: usado 5.0 apenas neste sorteio para ' + ', '.join(time['sem_rating']))
+    print(f"Diferença entre os totais: {previa['diferenca']:.1f}.")
+    if input('Confirmar e salvar estes times? S ou N: ').strip().upper() != 'S':
+        print('Sorteio descartado. Nenhum time foi salvo.')
+        return
+    times = futebol.confirmar_times([dict(nome=t['nome'], atleta_ids=[a['id'] for a in t['atletas']])
+                                     for t in previa['times']])
+    for time in times:
+        print(f"Time salvo: ID {time['id']} | {time['nome']}")
 
 
 def listar_times(partida_id=None):
@@ -347,4 +393,15 @@ def avaliar():
 
 
 if __name__ == "__main__":
-    menu()
+    try:
+        conta = contas.autenticar(input('E-mail: '), getpass('Senha: '))
+        grupos = futebol.listar_grupos(conta.id)
+        if grupos:
+            futebol.grupo_ativo.set(grupos[0]['id'])
+            menu(conta.id)
+        else:
+            print('Crie um grupo na interface ou solicite acesso a um administrador.')
+    except HTTPException as erro:
+        print(erro.detail)
+    except SQLAlchemyError:
+        print('Confira a conexão com o banco e a migração de contas.')

@@ -33,10 +33,11 @@ class DatabaseTests(unittest.TestCase):
     def test_models_and_positions(self):
         configure_mappers()
         self.assertEqual(set(Base.metadata.tables), {
-            "positions", "roles", "users", "teams", "team_players",
-            "match_history", "match_teams", "player_match_ratings",
+            "accounts", "group_access", "login_sessions", "first_access",
+            "football_groups", "positions", "roles", "users", "teams", "team_players",
+            "match_history", "match_teams", "match_players", "player_match_ratings",
         })
-        self.assertEqual(sum(len(t.foreign_key_constraints) for t in Base.metadata.tables.values()), 9)
+        self.assertEqual(sum(len(t.foreign_key_constraints) for t in Base.metadata.tables.values()), 18)
         self.assertFalse(User.__table__.c.username.nullable)
         self.assertEqual(User.__table__.c.username.type.length, 100)
         self.assertTrue(User.__table__.c.rating.nullable)
@@ -76,8 +77,9 @@ class DatabaseTests(unittest.TestCase):
         inspector, columns, fks, connection = self.schema_fixture()
         with patch("check_db.inspect", return_value=inspector):
             self.assertEqual(check_db.compare_schema(connection, Base.metadata), [])
-            columns["users"][1]["type"] = VARCHAR(50)
-            columns["users"][1]["nullable"] = True
+            username = next(c for c in columns["users"] if c["name"] == "username")
+            username["type"] = VARCHAR(50)
+            username["nullable"] = True
             fks["users"][0]["referred_table"] = "wrong_table"
             differences = check_db.compare_schema(connection, Base.metadata)
         self.assertTrue(any("tipo diferente" in d for d in differences))
@@ -88,7 +90,7 @@ class DatabaseTests(unittest.TestCase):
         inspector, _, _, connection = self.schema_fixture()
         inspector.get_table_names.return_value = []
         with patch("check_db.inspect", return_value=inspector):
-            self.assertEqual(len(check_db.compare_schema(connection, Base.metadata)), 8)
+            self.assertEqual(len(check_db.compare_schema(connection, Base.metadata)), 14)
 
     def test_mysql_normalization(self):
         self.assertEqual(check_db.normalize_type(INTEGER(display_width=11), dialect()), "INTEGER")

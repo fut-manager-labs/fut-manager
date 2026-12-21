@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 
 import futebol
 from db import Base
+from models import FootballGroup
 from models import (MatchHistory, MatchTeam, PlayerMatchRating, Position,
                     Role, Team, TeamPlayer, User)
 
@@ -25,6 +26,8 @@ class FutebolTests(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine)
         with self.sessions.begin() as session:
+            session.add(FootballGroup(id=1, name='Futebol da semana'))
+            session.flush()
             session.add_all([Position(id=1, position_title='Goleiro'),
                              Position(id=6, position_title='Linha'),
                              Role(id=1, role_name='Jogador')])

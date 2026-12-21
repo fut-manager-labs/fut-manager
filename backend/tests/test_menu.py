@@ -10,16 +10,19 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import menu
 import futebol
+from models import FootballGroup
 from models import Position, Role, User
 
 
 class MenuTests(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine('sqlite:///:memory:')
-        for table in (Position.__table__, Role.__table__, User.__table__):
+        for table in (FootballGroup.__table__, Position.__table__, Role.__table__, User.__table__):
             table.create(self.engine)
         self.sessions = sessionmaker(bind=self.engine)
         with self.sessions.begin() as session:
+            session.add(FootballGroup(id=1, name='Futebol da semana'))
+            session.flush()
             session.add_all([Position(id=1, position_title='Goleiro'),
                              Position(id=6, position_title='Linha')])
         self.patcher = patch.object(menu, 'SessionLocal', self.sessions)
@@ -37,13 +40,14 @@ class MenuTests(unittest.TestCase):
         return output.getvalue()
 
     def test_cadastro_persiste_e_listagem_em_nova_sessao(self):
-        self.cadastrar(['S', 'Ana', 'invalida', '6', 'abc', '-1', '11', 'nan', 'inf', '8,5', 'N'])
+        self.cadastrar(['S', 'Ana', 'invalida', '6', 'abc', '-1', '11', 'nan', 'inf', '8,5', 'M', 'N'])
         with self.sessions() as session:
             atleta = session.scalar(select(User))
             self.assertEqual(atleta.username, 'ANA')
             self.assertEqual(atleta.current_position_id, 6)
             self.assertEqual(atleta.initial_rating, 8.5)
             self.assertEqual(atleta.rating, 8.5)
+            self.assertEqual(atleta.membership_type, 'mensalista')
         output = io.StringIO()
         with redirect_stdout(output):
             menu.listar()
@@ -52,7 +56,7 @@ class MenuTests(unittest.TestCase):
     def test_sem_posicao_e_usuario_preexistente(self):
         with self.sessions.begin() as session:
             session.add(User(username='Gabriel'))
-        self.cadastrar(['S', 'Bia', '0', '0', 'N'])
+        self.cadastrar(['S', 'Bia', '0', '0', '', 'N'])
         atletas = menu.consultar_atletas()
         self.assertEqual([a['Nome'] for a in atletas], ['Gabriel', 'BIA'])
         self.assertEqual(atletas[0]['Posicao'], 'Sem posição selecionada')
@@ -76,15 +80,31 @@ class MenuTests(unittest.TestCase):
             return original_flush(session, *args, **kwargs)
 
         with patch.object(Session, 'flush', falhar_gravacao):
-            output = self.cadastrar(['S', 'Teste', '1', '7'])
+            output = self.cadastrar(['S', 'Teste', '1', '7', 'A'])
         self.assertIn('Nenhum cadastro foi confirmado', output)
         self.assertNotIn('senha-secreta', output)
         self.assertEqual(menu.consultar_atletas(), [])
 
 
 class MenuFluxoTests(unittest.TestCase):
+    def test_sorteio_so_salva_apos_confirmacao_preservando_composicao(self):
+        previa = dict(times=[dict(nome='Verde', atletas=[dict(id=1, nome='Ana')],
+                                 rating_total=8, rating_medio=8, sem_rating=[]),
+                             dict(nome='Azul', atletas=[dict(id=2, nome='Bia')],
+                                 rating_total=7, rating_medio=7, sem_rating=[])], diferenca=1)
+        for resposta in ('S', 'N'):
+            with self.subTest(resposta=resposta), patch.object(menu, 'listar'), \
+                 patch.object(futebol, 'previa_sorteio', return_value=previa), \
+                 patch.object(futebol, 'confirmar_times', return_value=[dict(id=1, nome='Verde'), dict(id=2, nome='Azul')]) as confirmar, \
+                 patch('builtins.input', side_effect=['1,2', 'Verde', 'Azul', resposta]), redirect_stdout(io.StringIO()):
+                menu.criar_times()
+            if resposta == 'S':
+                confirmar.assert_called_once_with([dict(nome='Verde', atleta_ids=[1]), dict(nome='Azul', atleta_ids=[2])])
+            else:
+                confirmar.assert_not_called()
+
     def test_pesquisa_mostra_somente_atleta_do_id_informado(self):
-        atleta = dict(id=7, nome='Ana', posicao='Linha', anterior='Goleiro',
+        atleta = dict(id=7, nome='Ana', categoria='avulso', posicao='Linha', anterior='Goleiro',
                       funcao='Jogador', nota=8.543, nota_inicial=9, criado_em=None)
         output = io.StringIO()
         with patch.object(futebol, 'consultar_atleta', return_value=atleta) as consultar, \
@@ -105,7 +125,8 @@ class MenuFluxoTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(futebol, 'consultar_atleta', side_effect=futebol.NaoEncontrado('Atleta não encontrado: 999.')), \
              patch('builtins.input', side_effect=['11', '999', '14', 'S']), redirect_stdout(output):
-            menu.menu()
+            with patch.object(menu.contas, 'autorizar'):
+                menu.menu(1)
         self.assertIn('Atleta não encontrado: 999.', output.getvalue())
         self.assertIn('Obrigado, volte sempre!', output.getvalue())
 
@@ -160,7 +181,8 @@ class MenuFluxoTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(menu, 'editar') as editar, \
              patch('builtins.input', side_effect=['5', '14', 'S']), redirect_stdout(output):
-            menu.menu()
+            with patch.object(menu.contas, 'autorizar'):
+                menu.menu(1)
         editar.assert_called_once()
         self.assertIn('12. Excluir time\n13. Excluir partida\n14. Sair', output.getvalue())
 

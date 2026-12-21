@@ -1,0 +1,165 @@
+.scorer-banner {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 26px 30px;
+  color: #eef9e9;
+  background: linear-gradient(110deg, var(--dark), #20633d);
+  border-radius: 14px;
+  margin-bottom: 22px;
+}
+.scorer-banner svg {
+  color: #d0f19a;
+  flex-shrink: 0;
+}
+.scorer-banner div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scorer-banner h2 {
+  color: white;
+  margin: 0;
+  font-size: 1.3rem;
+}
+.scorer-banner p {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #c4e8b0;
+  margin: 0 0 5px;
+}
+.scorer-banner a {
+  display: inline-block;
+  margin-top: 9px;
+  color: #d2f0be;
+  font-size: 0.9rem;
+  text-underline-offset: 4px;
+}
+.scorer-highlight {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.88rem;
+  flex-shrink: 0;
+}
+.scorer-highlight strong {
+  font-size: 2.35rem;
+  line-height: 1.1;
+  color: #d0f19a;
+}
+.scorers-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.scorers-tools .search {
+  max-width: 320px;
+}
+.scorers-tools h2 {
+  margin: 0;
+}
+.scorers-table {
+  font-variant-numeric: tabular-nums;
+}
+.scorers-table th,
+.scorers-table td {
+  text-align: center;
+  padding: 13px 12px;
+}
+.scorers-table th:nth-child(2) {
+  text-align: left;
+  width: 52%;
+}
+.scorers-table th[scope="row"] {
+  background: transparent;
+  color: var(--dark);
+  font-size: 0.88rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #edf0ed;
+}
+.scorers-table small {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.scorer-place,
+.scorer-goals {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 30px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.scorer-place[data-place="1"] {
+  background: #fff0bf;
+  color: #7d5300;
+}
+.scorer-place[data-place="2"] {
+  background: #eaf0f5;
+  color: #405269;
+}
+.scorer-place[data-place="3"] {
+  background: #fbe4cf;
+  color: #884928;
+}
+.scorer-goals {
+  background: #e7f4e5;
+  color: #195e3b;
+  font-size: 1rem;
+}
+.scorers-table .unranked td,
+.unranked .scorer-goals {
+  color: var(--muted);
+  background: none;
+}
+@media (max-width: 620px) {
+  .scorer-banner {
+    padding: 20px 16px;
+    gap: 12px;
+  }
+  .scorer-banner h2 {
+    font-size: 1.05rem;
+  }
+  .scorer-banner svg {
+    width: 24px;
+  }
+  .scorer-highlight {
+    flex-direction: column;
+    gap: 1px;
+    text-align: center;
+    align-items: center;
+    max-width: 70px;
+  }
+  .scorers-tools {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .scorers-tools .search {
+    max-width: none;
+  }
+  .panel.scorers-panel {
+    padding: 16px 10px;
+  }
+  .scorers-table th,
+  .scorers-table td {
+    padding: 10px 4px;
+  }
+  .scorers-table small {
+    margin: 3px 0 0;
+    display: block;
+  }
+  .scorers-table th[scope="row"] {
+    font-size: 0.8rem;
+  }
+  .scorer-place,
+  .scorer-goals {
+    min-width: 27px;
+    padding: 3px;
+  }
+}

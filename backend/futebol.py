@@ -1,12 +1,16 @@
 """Operações do futebol; cada gravação é confirmada em uma única transação."""
+from contextvars import ContextVar
 import math
 import random
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, case, delete, func, select
+from sqlalchemy.orm import aliased
+
+from sqlalchemy.exc import IntegrityError
 
 from db import SessionLocal
-from models import (MatchHistory, MatchTeam, PlayerMatchRating, Position,
+from models import (GroupAccess, FootballGroup, MatchHistory, MatchPlayer, MatchTeam, PlayerMatchRating, Position,
                     Role, Team, TeamPlayer, User)
 
 
@@ -19,10 +23,65 @@ class Conflito(ValueError):
 
 
 NAO_INFORMADO = object()
+# Cada requisição ou sessão do menu mantém sua própria seleção.
+grupo_ativo = ContextVar('grupo_ativo', default=1)
+
+
+def listar_grupos(conta_id):
+    with SessionLocal() as session:
+        consulta = (select(FootballGroup, GroupAccess.permission).join(GroupAccess)
+                    .where(GroupAccess.account_id == conta_id).order_by(FootballGroup.id))
+        return [dict(id=g.id, nome=g.name, papel=papel) for g, papel in session.execute(consulta)]
+
+
+def validar_grupo(ident):
+    with SessionLocal() as session:
+        exigir(session, FootballGroup, ident, 'Grupo')
+
+
+def salvar_grupo(nome, conta_id, ident=None):
+    nome = nome_valido(nome)
+    with SessionLocal.begin() as session:
+        grupo = FootballGroup() if ident is None else exigir(session, FootballGroup, ident, 'Grupo')
+        grupo.name = nome
+        session.add(grupo)
+        try:
+            session.flush()
+        except IntegrityError as erro:
+            raise Conflito('Já existe um grupo com esse nome.') from erro
+        if ident is None:
+            session.add(GroupAccess(group_id=grupo.id, account_id=conta_id, permission='administrador'))
+        return dict(id=grupo.id, nome=grupo.name, papel='administrador')
+
+
+def categoria_valida(categoria):
+    if categoria not in ('mensalista', 'avulso'):
+        raise ValueError('Selecione mensalista ou avulso.')
+    return categoria
+
+
+def vincular_atleta(ident, destino, rating_inicial, categoria='avulso'):
+    nota_valida(rating_inicial)
+    with SessionLocal.begin() as session:
+        atleta = exigir(session, User, ident, 'Atleta')
+        exigir(session, FootballGroup, destino, 'Grupo')
+        perfil = User(group_id=destino, person_key=atleta.person_key,
+                      membership_type=categoria_valida(categoria),
+                      username=atleta.username, current_position_id=atleta.current_position_id,
+                      rating=rating_inicial, initial_rating=rating_inicial)
+        session.add(perfil)
+        try:
+            session.flush()
+        except IntegrityError as erro:
+            raise Conflito('O atleta já participa desse grupo.') from erro
+        return dados_atleta(perfil)
 
 
 def exigir(session, model, ident, descricao):
-    registro = session.get(model, ident)
+    if model in (User, Team, MatchHistory):
+        registro = session.scalar(select(model).where(model.id == ident, model.group_id == grupo_ativo.get()))
+    else:
+        registro = session.get(model, ident)
     if registro is None:
         raise NaoEncontrado(f'{descricao} não encontrado: {ident}.')
     return registro
@@ -41,7 +100,7 @@ def nota_valida(nota):
 
 
 def dados_atleta(atleta):
-    return dict(id=atleta.id, nome=atleta.username,
+    return dict(id=atleta.id, nome=atleta.username, categoria=atleta.membership_type,
                 posicao_id=atleta.current_position_id,
                 posicao=atleta.current_position.position_title if atleta.current_position else 'Sem posição selecionada',
                 anterior=atleta.last_position.position_title if atleta.last_position else 'Nenhuma',
@@ -51,13 +110,14 @@ def dados_atleta(atleta):
                 criado_em=atleta.created_at)
 
 
-def cadastrar_atleta(nome, posicao_id, rating_inicial):
+def cadastrar_atleta(nome, posicao_id, rating_inicial, categoria='avulso'):
     nome = nome_valido(nome.strip().upper())
     nota_valida(rating_inicial)
     posicao_id = 6 if posicao_id == 0 else posicao_id
     with SessionLocal.begin() as session:
         exigir(session, Position, posicao_id, 'Posição')
-        atleta = User(username=nome, current_position_id=posicao_id,
+        atleta = User(group_id=grupo_ativo.get(), username=nome, membership_type=categoria_valida(categoria),
+                      current_position_id=posicao_id,
                       initial_rating=rating_inicial, rating=rating_inicial)
         session.add(atleta)
         session.flush()
@@ -78,9 +138,12 @@ def consultar_atleta(ident):
         return dados_atleta(exigir(session, User, ident, 'Atleta'))
 
 
-def editar_atleta(ident, nome=NAO_INFORMADO, posicao_id=NAO_INFORMADO, role_id=NAO_INFORMADO):
+def editar_atleta(ident, nome=NAO_INFORMADO, posicao_id=NAO_INFORMADO, role_id=NAO_INFORMADO,
+                  categoria=NAO_INFORMADO):
     with SessionLocal.begin() as session:
         atleta = exigir(session, User, ident, 'Atleta')
+        if categoria is not NAO_INFORMADO:
+            atleta.membership_type = categoria_valida(categoria)
         if nome is not NAO_INFORMADO:
             atleta.username = nome_valido(nome)
         if posicao_id is not NAO_INFORMADO:
@@ -113,7 +176,7 @@ def excluir_atleta(ident):
 
 def detalhes_atletas():
     with SessionLocal() as session:
-        atletas = session.scalars(select(User).order_by(User.id)).all()
+        atletas = session.scalars(select(User).where(User.group_id == grupo_ativo.get()).order_by(User.id)).all()
         return [dados_atleta(a) for a in atletas]
 
 
@@ -166,6 +229,69 @@ def equilibrar_times(atletas):
     return grupos
 
 
+ORDEM_POSICOES = ('goleiro', 'zagueiro', 'lateral', 'meio-campo', 'atacante', 'linha')
+
+
+def ordem_posicao(membro):
+    posicao = membro['posicao'].strip().casefold()
+    indice = ORDEM_POSICOES.index(posicao) if posicao in ORDEM_POSICOES else len(ORDEM_POSICOES)
+    return indice, membro['nome'].casefold(), membro['id']
+
+
+def membros_com_posicao(atletas):
+    membros = [dict(id=a.id, nome=a.username, posicao_id=a.current_position_id,
+                    rating=round(a.rating, 1) if a.rating is not None else None,
+                    posicao=a.current_position.position_title if a.current_position else 'Sem posição selecionada')
+               for a in atletas]
+    return sorted(membros, key=ordem_posicao)
+
+
+def previa_sorteio(ids, nomes):
+    """Calcula uma prévia sem inserir times ou integrantes."""
+    if len(ids) != len(set(ids)):
+        raise ValueError('Não repita IDs de atletas.')
+    if len(nomes) != 2:
+        raise ValueError('Informe os nomes dos dois times.')
+    nomes = [nome_valido(n) for n in nomes]
+    with SessionLocal() as session:
+        atletas = [exigir(session, User, ident, 'Atleta') for ident in ids]
+        grupos = equilibrar_times(atletas)
+        times = []
+        for nome, grupo in zip(nomes, grupos):
+            total = sum(rating_sorteio(a) for a in grupo) / 10
+            times.append(dict(nome=nome,
+                              atletas=membros_com_posicao(grupo),
+                              rating_total=total, rating_medio=round(total / len(grupo), 1),
+                              sem_rating=[a.username for a in grupo if a.rating is None]))
+        return dict(times=times, diferenca=round(abs(times[0]['rating_total'] - times[1]['rating_total']), 1))
+
+
+def confirmar_times(times):
+    """Valida e salva a composição confirmada, sem executar outro sorteio."""
+    if len(times) != 2:
+        raise ValueError('Confirme exatamente dois times.')
+    nomes = [nome_valido(t['nome']) for t in times]
+    ids = [ident for t in times for ident in t['atleta_ids']]
+    if not ids or len(ids) != len(set(ids)):
+        raise ValueError('Cada atleta deve aparecer uma única vez nos times.')
+    if any(not t['atleta_ids'] for t in times) or abs(len(times[0]['atleta_ids']) - len(times[1]['atleta_ids'])) > 1:
+        raise ValueError('Os times devem ter participantes e diferença máxima de um atleta.')
+    with SessionLocal.begin() as session:
+        grupos = [[exigir(session, User, ident, 'Atleta') for ident in t['atleta_ids']] for t in times]
+        for grupo in grupos:
+            if not any(a.current_position and a.current_position.position_title.strip().casefold() == 'goleiro' for a in grupo):
+                raise ValueError('Cada time precisa ter pelo menos um goleiro.')
+        resultado = []
+        for nome, grupo in zip(nomes, grupos):
+            time = Team(group_id=grupo_ativo.get(), team_name=nome)
+            session.add(time)
+            session.flush()
+            session.add_all([TeamPlayer(team_id=time.id, user_id=a.id) for a in grupo])
+            resultado.append(dict(id=time.id, nome=nome,
+                                  atletas=membros_com_posicao(grupo)))
+        return resultado
+
+
 def sortear_times(ids, nomes):
     if len(ids) != len(set(ids)):
         raise ValueError('Não repita IDs de atletas.')
@@ -177,7 +303,7 @@ def sortear_times(ids, nomes):
         grupos = equilibrar_times(atletas)
         resultado = []
         for nome, grupo in zip(nomes, grupos):
-            time = Team(team_name=nome)
+            time = Team(group_id=grupo_ativo.get(), team_name=nome)
             session.add(time)
             session.flush()
             session.add_all([TeamPlayer(team_id=time.id, user_id=a.id) for a in grupo])
@@ -191,7 +317,7 @@ def sortear_times(ids, nomes):
 
 def consultar_times(partida_id=None, time_id=None):
     with SessionLocal() as session:
-        consulta = select(Team).order_by(Team.id)
+        consulta = select(Team).where(Team.group_id == grupo_ativo.get()).order_by(Team.id)
         if time_id is not None:
             exigir(session, Team, time_id, 'Time')
             consulta = consulta.where(Team.id == time_id)
@@ -202,14 +328,77 @@ def consultar_times(partida_id=None, time_id=None):
         times = session.scalars(consulta).all()
         resultado = []
         for time in times:
-            membros = session.execute(
-                select(User.id, User.username).join(TeamPlayer, TeamPlayer.user_id == User.id)
-                .where(TeamPlayer.team_id == time.id).order_by(User.id)).all()
-            resultado.append(dict(id=time.id, nome=time.team_name, membros=membros))
+            vinculo = MatchPlayer if partida_id is not None else TeamPlayer
+            jogadores = (select(User).join(vinculo, vinculo.user_id == User.id)
+                         .where(vinculo.team_id == time.id, User.group_id == time.group_id))
+            if partida_id is not None:
+                jogadores = jogadores.where(MatchPlayer.match_id == partida_id)
+            atletas = membros_com_posicao(session.scalars(jogadores))
+            membros = [(a['id'], a['nome']) for a in atletas]
+            resultado.append(dict(id=time.id, nome=time.team_name, membros=membros, atletas=atletas))
         return resultado
 
 
-def registrar_partida(time1, time2, gols1, gols2, data):
+def validar_participantes(session, times, placar, participantes, sem_autor):
+    elencos = {time: set(session.scalars(
+        select(TeamPlayer.user_id).join(User, User.id == TeamPlayer.user_id)
+        .where(TeamPlayer.team_id == time, User.group_id == grupo_ativo.get())))
+        for time in times}
+    if participantes is None:
+        participantes = [dict(time_id=time, atleta_id=atleta)
+                         for time in times for atleta in elencos[time]]
+        sem_autor = placar
+    vistos = set()
+    por_time = {time: [] for time in times}
+    for p in participantes:
+        time, atleta = p['time_id'], p['atleta_id']
+        if time not in elencos or atleta not in elencos[time]:
+            raise ValueError('Participante fora do elenco do time informado.')
+        if atleta in vistos:
+            raise ValueError('Um atleta só pode jogar uma vez por partida.')
+        vistos.add(atleta)
+        por_time[time].append(p)
+        if p.get('nota') is not None:
+            nota_valida(p['nota'])
+        if any(type(n) is not int or n < 0 for n in (p.get('gols', 0), p.get('assistencias', 0))):
+            raise ValueError('Gols e assistências devem ser inteiros não negativos.')
+    for time, gols, extras in zip(times, placar, sem_autor):
+        elenco = por_time[time]
+        if not elenco:
+            raise ValueError('Selecione ao menos um participante de cada time.')
+        if extras < 0 or sum(p.get('gols', 0) for p in elenco) + extras != gols:
+            raise ValueError('O total de gols individuais e sem autor deve corresponder ao placar.')
+        if sum(p.get('assistencias', 0) for p in elenco) > gols:
+            raise ValueError('As assistências não podem superar os gols do time.')
+        if any(p.get('assistencias', 0) + p.get('gols', 0) > gols for p in elenco):
+            raise ValueError('O atleta não pode dar assistência para um gol próprio.')
+    return participantes
+
+
+def salvar_participantes(session, partida, participantes):
+    # Ausência de "nota" preserva a avaliação. Um valor nulo a remove.
+    anteriores = session.scalars(select(PlayerMatchRating).where(
+        PlayerMatchRating.match_id == partida.id)).all()
+    manter = {p['atleta_id'] for p in participantes if 'nota' not in p}
+    recalcular = set()
+    for avaliacao in anteriores:
+        if avaliacao.user_id not in manter:
+            recalcular.add(avaliacao.user_id)
+            session.delete(avaliacao)
+    session.execute(delete(MatchPlayer).where(MatchPlayer.match_id == partida.id))
+    for p in participantes:
+        session.add(MatchPlayer(match_id=partida.id, user_id=p['atleta_id'], team_id=p['time_id'],
+                                goals=p.get('gols', 0), assists=p.get('assistencias', 0)))
+        if p.get('nota') is not None:
+            session.add(PlayerMatchRating(match_id=partida.id, user_id=p['atleta_id'], rating=p['nota']))
+            recalcular.add(p['atleta_id'])
+    session.flush()
+    for ident in sorted(recalcular):
+        recalcular_rating(session, exigir(session, User, ident, 'Atleta'))
+
+
+def registrar_partida(time1, time2, gols1, gols2, data, *, participantes=None,
+                       sem_autor=(0, 0), partida_id=None, vale_pontos=True):
     if time1 == time2:
         raise ValueError('Selecione dois times diferentes.')
     if any(type(g) is not int or g < 0 for g in (gols1, gols2)):
@@ -217,19 +406,24 @@ def registrar_partida(time1, time2, gols1, gols2, data):
     if not isinstance(data, datetime):
         raise ValueError('Data da partida inválida.')
     with SessionLocal.begin() as session:
+        if partida_id is not None:
+            partida = exigir(session, MatchHistory, partida_id, 'Partida')
+            if participantes is None:
+                raise ValueError('Informe os participantes ao corrigir o resultado.')
         for ident in (time1, time2):
             exigir(session, Team, ident, 'Time')
-        membros = [set(session.scalars(select(TeamPlayer.user_id)
-                   .where(TeamPlayer.team_id == ident))) for ident in (time1, time2)]
-        if any(not grupo for grupo in membros):
-            raise ValueError('Os dois times precisam ter atletas.')
-        if membros[0] & membros[1]:
-            raise ValueError('Um atleta não pode participar dos dois times na mesma partida.')
-        partida = MatchHistory(match_date=data)
-        session.add(partida)
+        participantes = validar_participantes(session, (time1, time2), (gols1, gols2),
+                                              participantes, sem_autor)
+        if partida_id is None:
+            partida = MatchHistory(group_id=grupo_ativo.get(), counts_for_standings=int(vale_pontos))
+            session.add(partida)
+        else:
+            session.execute(delete(MatchTeam).where(MatchTeam.match_id == partida.id))
+        partida.match_date = data
         session.flush()
         session.add_all([MatchTeam(match_id=partida.id, team_id=ident, goals=gols)
                          for ident, gols in ((time1, gols1), (time2, gols2))])
+        salvar_participantes(session, partida, participantes)
         return partida.id
 
 
@@ -238,9 +432,8 @@ def avaliar_atleta(partida_id, atleta_id, nota):
     with SessionLocal.begin() as session:
         exigir(session, MatchHistory, partida_id, 'Partida')
         atleta = exigir(session, User, atleta_id, 'Atleta')
-        participante = session.scalar(
-            select(TeamPlayer.id).join(MatchTeam, MatchTeam.team_id == TeamPlayer.team_id)
-            .where(MatchTeam.match_id == partida_id, TeamPlayer.user_id == atleta_id).limit(1))
+        participante = session.scalar(select(MatchPlayer.id).where(
+            MatchPlayer.match_id == partida_id, MatchPlayer.user_id == atleta_id))
         if participante is None:
             raise ValueError('O atleta não participou dessa partida.')
         notas = session.scalars(select(PlayerMatchRating).where(
@@ -262,7 +455,8 @@ def avaliar_atleta(partida_id, atleta_id, nota):
 
 def recalcular_rating(session, atleta):
     medias = (select(func.avg(PlayerMatchRating.rating).label('nota'))
-              .where(PlayerMatchRating.user_id == atleta.id)
+              .join(MatchHistory, MatchHistory.id == PlayerMatchRating.match_id)
+              .where(PlayerMatchRating.user_id == atleta.id, MatchHistory.group_id == atleta.group_id)
               .group_by(PlayerMatchRating.match_id).subquery())
     soma, quantidade = session.execute(select(
         func.coalesce(func.sum(medias.c.nota), 0), func.count(medias.c.nota))).one()
@@ -285,9 +479,10 @@ def excluir_time(ident):
 def excluir_partida(ident):
     with SessionLocal.begin() as session:
         partida = exigir(session, MatchHistory, ident, 'Partida')
-        atletas = session.scalars(select(User).where(User.id.in_(
+        atletas = session.scalars(select(User).where(User.group_id == partida.group_id, User.id.in_(
             select(PlayerMatchRating.user_id).where(PlayerMatchRating.match_id == ident)))).all()
         session.execute(delete(PlayerMatchRating).where(PlayerMatchRating.match_id == ident))
+        session.execute(delete(MatchPlayer).where(MatchPlayer.match_id == ident))
         session.execute(delete(MatchTeam).where(MatchTeam.match_id == ident))
         session.delete(partida)
         session.flush()
@@ -298,22 +493,65 @@ def excluir_partida(ident):
 def consultar_partidas(partida_id=None):
     with SessionLocal() as session:
         resultado = []
-        consulta = select(MatchHistory).order_by(MatchHistory.id)
+        consulta = select(MatchHistory).where(MatchHistory.group_id == grupo_ativo.get()).order_by(MatchHistory.id)
         if partida_id is not None:
             exigir(session, MatchHistory, partida_id, 'Partida')
             consulta = consulta.where(MatchHistory.id == partida_id)
         for partida in session.scalars(consulta):
             placar = session.execute(select(Team.id, Team.team_name, MatchTeam.goals)
                       .join(MatchTeam, MatchTeam.team_id == Team.id)
-                      .where(MatchTeam.match_id == partida.id).order_by(MatchTeam.id)).all()
+                      .where(MatchTeam.match_id == partida.id, Team.group_id == partida.group_id).order_by(MatchTeam.id)).all()
             notas = session.execute(select(User.id, User.username, PlayerMatchRating.rating)
                      .join(PlayerMatchRating, PlayerMatchRating.user_id == User.id)
-                     .where(PlayerMatchRating.match_id == partida.id)
+                     .where(PlayerMatchRating.match_id == partida.id, User.group_id == partida.group_id)
                      .order_by(PlayerMatchRating.id)).all()
+            jogadores = session.scalars(select(MatchPlayer)
+                        .where(MatchPlayer.match_id == partida.id).order_by(MatchPlayer.id))
             resultado.append(dict(id=partida.id, data=partida.match_date,
+                             participantes=[dict(atleta_id=p.user_id, time_id=p.team_id,
+                                                  gols=p.goals, assistencias=p.assists) for p in jogadores],
+                             vale_pontos=bool(partida.counts_for_standings),
                              placar=[(nome, gols) for _, nome, gols in placar],
                              notas=[(nome, nota) for _, nome, nota in notas],
                              times=[dict(id=ident, nome=nome, gols=gols) for ident, nome, gols in placar],
                              avaliacoes=[dict(atleta_id=ident, nome=nome, nota=nota)
                                          for ident, nome, nota in notas]))
         return resultado
+
+
+def artilharia():
+    """Agrega apenas participações válidas, usando o placar final para contar vitórias."""
+    grupo = grupo_ativo.get()
+    adversario = aliased(MatchTeam)
+    totais = (
+        select(MatchPlayer.user_id,
+               func.sum(MatchPlayer.goals).label('gols'),
+               func.count(MatchPlayer.id).label('jogos'),
+               func.sum(case((MatchTeam.goals > adversario.goals, 1), else_=0)).label('vitorias'))
+        .select_from(MatchPlayer)
+        .join(MatchHistory, MatchHistory.id == MatchPlayer.match_id)
+        .join(MatchTeam, and_(MatchTeam.match_id == MatchPlayer.match_id,
+                              MatchTeam.team_id == MatchPlayer.team_id))
+        .join(adversario, and_(adversario.match_id == MatchPlayer.match_id,
+                               adversario.team_id != MatchPlayer.team_id))
+        .where(MatchHistory.group_id == grupo, MatchHistory.counts_for_standings == 1)
+        .group_by(MatchPlayer.user_id).subquery()
+    )
+    consulta = (
+        select(User.id, User.username, totais.c.gols, totais.c.jogos, totais.c.vitorias)
+        .outerjoin(totais, totais.c.user_id == User.id)
+        .where(User.group_id == grupo)
+        .order_by(totais.c.jogos.is_(None), totais.c.gols.desc(), totais.c.vitorias.desc(),
+                  User.username, User.id)
+    )
+    resultado = []
+    anterior = colocacao = None
+    with SessionLocal() as session:
+        for indice, (ident, nome, gols, jogos, vitorias) in enumerate(session.execute(consulta), 1):
+            # O nome estabiliza a exibição de empatados sem alterar a colocação.
+            if (gols, vitorias) != anterior:
+                colocacao = indice if jogos else None
+                anterior = (gols, vitorias)
+            resultado.append(dict(atleta_id=ident, nome=nome, colocacao=colocacao,
+                                  gols=int(gols or 0), jogos=jogos or 0, vitorias=int(vitorias or 0)))
+    return resultado

@@ -1,0 +1,144 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import App from "../App.jsx";
+
+const conta = { id: 2, nome: "Ana", email: "ana@example.com" };
+function abrir({
+  sessao = { conta },
+  papel = "administrador",
+  path = "/atletas",
+} = {}) {
+  const requests = [];
+  const membros = [{ ...conta, papel }];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url, opts) => {
+      const route = url.slice(4);
+      const method = opts.method || "GET";
+      const body = opts.body ? JSON.parse(opts.body) : null;
+      requests.push({ method, route, body });
+      const resposta = {
+        "/auth/sessao": sessao,
+        "/auth/login": conta,
+        "/auth/cadastro": conta,
+        "/auth/logout": null,
+        "/grupos": [{ id: 1, nome: "Terça", papel }],
+        "/atletas?grupo_id=1": [{ id: 5, nome: "LIA", posicao: "Linha" }],
+        "/posicoes": [],
+        "/funcoes": [],
+        "/grupos/1/acessos": membros,
+      };
+      if (route === "/grupos/1/acessos" && method === "POST")
+        membros.push({ ...body, id: 3, nome: "Bia" });
+      if (route === "/grupos/1/acessos/3") {
+        if (method === "PATCH") membros[1].papel = body.papel;
+        if (method === "DELETE") membros.pop();
+        return { ok: true, status: 204 };
+      }
+      if (!(route in resposta)) throw new Error(route);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => structuredClone(resposta[route]),
+      };
+    }),
+  );
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+  return { user: userEvent.setup(), requests };
+}
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+it("pede o código somente no primeiro cadastro e abre o grupo", async () => {
+  const { user, requests } = abrir({
+    sessao: { conta: null, primeiro_acesso: true },
+  });
+  await user.type(await screen.findByLabelText("Nome"), "Ana");
+  expect(requests).toHaveLength(1);
+  await user.type(screen.getByLabelText("E-mail"), conta.email);
+  const senha = screen.getByLabelText(/^Senha/);
+  expect(senha).toHaveAttribute("minlength", "7");
+  await user.type(senha, "teste07");
+  await user.type(
+    screen.getByLabelText("Código de primeiro acesso"),
+    "codigo local",
+  );
+  await user.click(screen.getByRole("button", { name: "Criar conta" }));
+  await screen.findByText("LIA");
+  expect(requests[1]).toEqual({
+    method: "POST",
+    route: "/auth/cadastro",
+    body: {
+      nome: "Ana",
+      email: conta.email,
+      senha: "teste07",
+      codigo: "codigo local",
+    },
+  });
+  expect(localStorage.length).toBe(0);
+});
+
+it("permite escolher cadastro ou login, e remove o painel ao sair", async () => {
+  const { user, requests } = abrir({ sessao: { conta: null } });
+  await user.click(await screen.findByText("Criar uma conta"));
+  expect(
+    screen.queryByLabelText("Código de primeiro acesso"),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByText("Já tenho conta. Entrar"));
+  await user.type(screen.getByLabelText("E-mail"), conta.email);
+  await user.type(screen.getByLabelText(/^Senha/), "senha de teste");
+  await user.click(screen.getByRole("button", { name: "Entrar" }));
+  await screen.findByText("LIA");
+  await user.click(screen.getByRole("button", { name: "Sair da conta" }));
+  await screen.findByText("Entrar no Fut Manager");
+  expect(screen.queryByText("LIA")).not.toBeInTheDocument();
+  expect(requests.at(-1).route).toBe("/auth/logout");
+});
+
+it.each(["consulta", "organizador"])("limita as ações de %s", async (papel) => {
+  abrir({ papel });
+  await screen.findByText("LIA");
+  expect(screen.queryByText("Acessos")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Renomear grupo")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Excluir LIA")).not.toBeInTheDocument();
+  expect(Boolean(screen.queryByText("Cadastrar atleta"))).toBe(
+    papel === "organizador",
+  );
+  expect(Boolean(screen.queryByLabelText("Editar LIA"))).toBe(
+    papel === "organizador",
+  );
+});
+
+it("administra o acesso de outra pessoa sem permitir autoexclusão", async () => {
+  const { user, requests } = abrir({ path: "/acessos" });
+  await screen.findByText("Ana (você)");
+  expect(
+    screen.queryByLabelText("Remover acesso de Ana"),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByText("Adicionar pessoa"));
+  await user.type(screen.getByLabelText("E-mail da conta"), "bia@example.com");
+  await user.click(screen.getByText("Conceder acesso"));
+  await user.click(await screen.findByLabelText("Editar acesso de Bia"));
+  await user.selectOptions(screen.getByLabelText("Permissão"), "organizador");
+  await user.click(screen.getByText("Salvar permissão"));
+  await screen.findByText("Permissão atualizada.");
+  expect(requests).toContainEqual({
+    route: "/grupos/1/acessos/3",
+    method: "PATCH",
+    body: { papel: "organizador" },
+  });
+  await user.click(await screen.findByLabelText("Remover acesso de Bia"));
+  await user.click(
+    within(screen.getByRole("dialog")).getByText("Remover acesso"),
+  );
+  await screen.findByText("Acesso removido deste grupo.");
+  expect(screen.queryByText("Bia")).not.toBeInTheDocument();
+});
