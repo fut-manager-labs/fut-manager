@@ -33,11 +33,11 @@ class DatabaseTests(unittest.TestCase):
     def test_models_and_positions(self):
         configure_mappers()
         self.assertEqual(set(Base.metadata.tables), {
-            "accounts", "group_access", "login_sessions", "first_access",
+            "accounts", "group_access", "group_invites", "login_sessions", "first_access", "email_challenges",
             "football_groups", "positions", "roles", "users", "teams", "team_players",
             "match_history", "match_teams", "match_players", "player_match_ratings",
         })
-        self.assertEqual(sum(len(t.foreign_key_constraints) for t in Base.metadata.tables.values()), 18)
+        self.assertEqual(sum(len(t.foreign_key_constraints) for t in Base.metadata.tables.values()), 19)
         self.assertFalse(User.__table__.c.username.nullable)
         self.assertEqual(User.__table__.c.username.type.length, 100)
         self.assertTrue(User.__table__.c.rating.nullable)
@@ -90,7 +90,7 @@ class DatabaseTests(unittest.TestCase):
         inspector, _, _, connection = self.schema_fixture()
         inspector.get_table_names.return_value = []
         with patch("check_db.inspect", return_value=inspector):
-            self.assertEqual(len(check_db.compare_schema(connection, Base.metadata)), 14)
+            self.assertEqual(len(check_db.compare_schema(connection, Base.metadata)), 16)
 
     def test_mysql_normalization(self):
         self.assertEqual(check_db.normalize_type(INTEGER(display_width=11), dialect()), "INTEGER")

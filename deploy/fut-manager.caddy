@@ -1,0 +1,12 @@
+# Substitua o domínio de exemplo antes de importar no Caddy do servidor.
+futmanager.example.com {
+	handle_path /api/* {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy 127.0.0.1:8082
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8081
+	}
+}

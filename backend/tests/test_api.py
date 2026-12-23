@@ -12,12 +12,19 @@ from db import Base
 from main import app
 from models import Account, GroupAccess, LoginSession, FirstAccess, FootballGroup
 import contas
+import email_contas
 from datetime import timedelta
 from models import Position, User, Role, PlayerMatchRating, Team, MatchHistory, MatchTeam, TeamPlayer
 
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
+        patcher_email = patch.dict(email_contas._eventos, {}, clear=True)
+        patcher_email.start()
+        self.addCleanup(patcher_email.stop)
+        patcher_env = patch.dict('os.environ', {'EMAIL_ENABLED': '0'})
+        patcher_env.start()
+        self.addCleanup(patcher_env.stop)
         self.engine = create_engine('sqlite://', connect_args={'check_same_thread': False},
                                     poolclass=StaticPool)
 

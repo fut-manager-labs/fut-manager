@@ -28,3 +28,7 @@ dist/
 *.tsbuildinfo
 .npm-cache/
 /backups/
+/deploy/*.sql
+/deploy/*.sql.gz
+/deploy/*.json
+/backend/.outlook-cache*

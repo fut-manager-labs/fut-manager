@@ -6,15 +6,17 @@ import os
 import secrets
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 import futebol
+import email_contas
 from db import engine
 from migrate_accounts import CODE_FILE
-from models import Account, FirstAccess, FootballGroup, GroupAccess, LoginSession
+from models import Account, FirstAccess, FootballGroup, GroupAccess, GroupInvite, LoginSession
 
 router = APIRouter(tags=['Contas'])
 Papel = Literal['administrador', 'organizador', 'consulta']
@@ -30,9 +32,8 @@ class Credenciais(BaseModel):
     senha: SecretStr = Field(max_length=128)
 
 
-class Cadastro(Credenciais):
-    nome: str = Field(min_length=1, max_length=100)
-    codigo: SecretStr | None = None
+class SenhaNova(Credenciais):
+    codigo_email: SecretStr | None = Field(default=None, max_length=8)
 
     @field_validator('senha')
     @classmethod
@@ -42,6 +43,17 @@ class Cadastro(Credenciais):
         return value
 
 
+class Cadastro(SenhaNova):
+    nome: str = Field(min_length=1, max_length=100)
+    codigo: SecretStr | None = None
+
+
+class PedidoCodigo(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    email: EmailStr = Field(max_length=254)
+    finalidade: Literal['cadastro', 'recuperacao']
+
+
 class Permissao(BaseModel):
     model_config = ConfigDict(extra='forbid')
     papel: Papel
@@ -49,6 +61,11 @@ class Permissao(BaseModel):
 
 class NovoAcesso(Permissao):
     email: EmailStr = Field(max_length=254)
+
+
+class Convite(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    token: SecretStr = Field(min_length=43, max_length=43)
 
 
 def agora():
@@ -128,12 +145,49 @@ def iniciar_sessao(session, conta, request, response):
 def estado(conta=Depends(obter_conta)):
     with futebol.SessionLocal() as session:
         estado = session.get(FirstAccess, 1)
-        return dict(conta=dados(conta) if conta else None,
+        return dict(conta=dados(conta) if conta else None, email_ativo=email_contas.habilitado(),
                     primeiro_acesso=bool(estado and estado.code_hash))
+
+
+@router.post('/auth/codigo', status_code=202)
+def solicitar_codigo(entrada: PedidoCodigo, request: Request, tarefas: BackgroundTasks):
+    if not email_contas.habilitado():
+        raise HTTPException(503, 'Envio de e-mail indisponível neste ambiente.')
+    email = entrada.email.lower()
+    email_contas.limitar(request, 'codigo', email, 4)
+    tarefas.add_task(email_contas.emitir, email, entrada.finalidade)
+    return {'mensagem': 'Se o endereço puder ser usado, você receberá um código válido por 15 minutos.'}
+
+
+def conferir_codigo(session, entrada, finalidade):
+    codigo = entrada.codigo_email.get_secret_value() if entrada.codigo_email else ''
+    return email_contas.consumir(session, entrada.email.lower(), finalidade, codigo)
+
+
+def codigo_invalido():
+    # Retornar a resposta permite confirmar a contagem de erros na transação.
+    return JSONResponse(status_code=422, content={'detail': 'Código inválido ou expirado. Solicite outro código.'})
+
+
+@router.post('/auth/redefinir', status_code=204)
+def redefinir(entrada: SenhaNova, request: Request):
+    if not email_contas.habilitado():
+        raise HTTPException(503, 'Recuperação indisponível neste ambiente.')
+    email_contas.limitar(request, 'recuperacao', entrada.email, 10)
+    with futebol.SessionLocal.begin() as session:
+        if not conferir_codigo(session, entrada, 'recuperacao'):
+            return codigo_invalido()
+        conta = session.scalar(select(Account).where(Account.email == entrada.email.lower()).with_for_update())
+        if not conta:
+            return codigo_invalido()
+        conta.password_hash = proteger(entrada.senha.get_secret_value())
+        session.execute(delete(LoginSession).where(LoginSession.account_id == conta.id))
+    return Response(status_code=204)
 
 
 @router.post('/auth/cadastro', status_code=201)
 def cadastrar(entrada: Cadastro, request: Request, response: Response):
+    email_contas.limitar(request, 'cadastro', entrada.email, 12)
     nome = futebol.nome_valido(entrada.nome)
     with futebol.SessionLocal.begin() as session:
         estado = session.get(FirstAccess, 1, with_for_update=True)
@@ -146,6 +200,8 @@ def cadastrar(entrada: Cadastro, request: Request, response: Response):
                 raise HTTPException(403, 'Confira o código de primeiro acesso no computador do servidor.')
         elif entrada.codigo:
             raise futebol.Conflito('O primeiro acesso já foi concluído. Entre na sua conta.')
+        if email_contas.habilitado() and not conferir_codigo(session, entrada, 'cadastro'):
+            return codigo_invalido()
         conta = Account(name=nome, email=entrada.email.lower(),
                         password_hash=proteger(entrada.senha.get_secret_value()))
         session.add(conta)
@@ -169,8 +225,12 @@ def cadastrar(entrada: Cadastro, request: Request, response: Response):
 
 @router.post('/auth/login')
 def entrar(entrada: Credenciais, request: Request, response: Response):
+    email_contas.limitar(request, 'login', entrada.email, 10)
     conta = autenticar(entrada.email, entrada.senha.get_secret_value())
     with futebol.SessionLocal.begin() as session:
+        atual = session.get(Account, conta.id, with_for_update=True)
+        if not atual or atual.password_hash != conta.password_hash:
+            raise HTTPException(401, 'Entre novamente com sua senha atual.')
         return iniciar_sessao(session, conta, request, response)
 
 
@@ -235,3 +295,52 @@ def modificar(grupo_id: int, usuario_id: int, entrada: Permissao, conta=Depends(
 @router.delete('/grupos/{grupo_id}/acessos/{usuario_id}', status_code=204)
 def remover(grupo_id: int, usuario_id: int, conta=Depends(exigir_conta)):
     alterar_acesso(grupo_id, usuario_id, conta)
+
+
+@router.get('/grupos/{grupo_id}/convite')
+def estado_convite(grupo_id: int, conta=Depends(exigir_conta)):
+    with futebol.SessionLocal() as session:
+        conferir_acesso(session, conta.id, grupo_id, 'administrador')
+        convite = session.scalar(select(GroupInvite.id).where(GroupInvite.group_id == grupo_id))
+        return dict(ativo=convite is not None)
+
+
+@router.post('/grupos/{grupo_id}/convite', status_code=201)
+def criar_convite(grupo_id: int, conta=Depends(exigir_conta)):
+    with futebol.SessionLocal.begin() as session:
+        administrar(session, conta, grupo_id)
+        convite = session.scalar(select(GroupInvite).where(GroupInvite.group_id == grupo_id))
+        token = secrets.token_urlsafe(32)
+        if convite:
+            convite.token_hash = resumo(token)
+        else:
+            session.add(GroupInvite(group_id=grupo_id, token_hash=resumo(token)))
+        return dict(token=token)
+
+
+@router.delete('/grupos/{grupo_id}/convite', status_code=204)
+def revogar_convite(grupo_id: int, conta=Depends(exigir_conta)):
+    with futebol.SessionLocal.begin() as session:
+        administrar(session, conta, grupo_id)
+        session.execute(delete(GroupInvite).where(GroupInvite.group_id == grupo_id))
+
+
+@router.post('/convites/aceitar')
+def aceitar_convite(entrada: Convite, conta=Depends(exigir_conta)):
+    token_hash = resumo(entrada.token.get_secret_value())
+    with futebol.SessionLocal.begin() as session:
+        # A mesma ordem de bloqueio de administrar() evita corridas com a revogação.
+        grupo_id = session.scalar(select(GroupInvite.group_id).where(GroupInvite.token_hash == token_hash))
+        if grupo_id is None:
+            raise futebol.NaoEncontrado('Convite inválido ou revogado.')
+        grupo = session.get(FootballGroup, grupo_id, with_for_update=True)
+        convite = session.scalar(select(GroupInvite).where(
+            GroupInvite.group_id == grupo_id, GroupInvite.token_hash == token_hash).with_for_update())
+        if not grupo or not convite:
+            raise futebol.NaoEncontrado('Convite inválido ou revogado.')
+        acesso = session.scalar(select(GroupAccess).where(
+            GroupAccess.group_id == grupo_id, GroupAccess.account_id == conta.id).with_for_update())
+        if not acesso:
+            acesso = GroupAccess(group_id=grupo_id, account_id=conta.id, permission='consulta')
+            session.add(acesso)
+        return dict(id=grupo.id, nome=grupo.name, papel=acesso.permission)

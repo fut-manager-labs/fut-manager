@@ -1,0 +1,10 @@
+# O Caddy instalado no Ubuntu recebe as conexões externas e termina o TLS.
+services:
+  web:
+    environment:
+      SITE_ADDRESS: ":80"
+    ports:
+      - "127.0.0.1:8081:80"
+  api:
+    ports:
+      - "127.0.0.1:8082:8000"

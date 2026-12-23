@@ -1,0 +1,23 @@
+name: fut-manager-teste
+services:
+  api:
+    environment:
+      APP_ENV: local
+      COOKIE_SECURE: "0"
+      SMTP_HOST: mailpit
+      SMTP_SECURITY: local
+      SMTP_PORT: "1025"
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      OUTLOOK_CLIENT_ID: ""
+      SMTP_FROM: teste@example.com
+  web:
+    environment:
+      SITE_ADDRESS: ":80"
+    ports:
+      - "127.0.0.1:8088:80"
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [proxy]

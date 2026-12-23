@@ -22,6 +22,17 @@ class Account(Base):
     password_hash = mapped_column(String(255), nullable=False)
 
 
+class EmailChallenge(Base):
+    __tablename__ = "email_challenges"
+    __table_args__ = (UniqueConstraint("email", "purpose", name="uq_email_purpose"),)
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email = mapped_column(String(254), nullable=False)
+    purpose = mapped_column(String(20), nullable=False)
+    code_hash = mapped_column(String(64), nullable=False)
+    expires_at = mapped_column(DateTime, nullable=False, index=True)
+    attempts = mapped_column(Integer, nullable=False)
+
+
 class GroupAccess(Base):
     __tablename__ = "group_access"
     __table_args__ = (UniqueConstraint("group_id", "account_id", name="uq_group_account"),)
@@ -29,6 +40,14 @@ class GroupAccess(Base):
     group_id = mapped_column(Integer, ForeignKey("football_groups.id", name="fk_access_group"), nullable=False)
     account_id = mapped_column(Integer, ForeignKey("accounts.id", name="fk_access_account"), nullable=False)
     permission = mapped_column(String(20), nullable=False)
+
+
+class GroupInvite(Base):
+    __tablename__ = "group_invites"
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id = mapped_column(Integer, ForeignKey("football_groups.id", name="fk_invite_group"),
+                             nullable=False, unique=True)
+    token_hash = mapped_column(String(64), nullable=False, unique=True)
 
 
 class LoginSession(Base):
