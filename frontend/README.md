@@ -59,6 +59,12 @@ O primeiro acesso exige o código local da [migração de contas](../backend/REA
 
 O botão **Sair** encerra a sessão. O navegador guarda o último grupo por conta. O cookie de sessão é gerenciado pela API, sem salvar senhas ou tokens no armazenamento local.
 
+## Verificação de e-mail e senha
+
+Quando o servidor habilita o serviço de e-mail, o cadastro oferece **Enviar código por e-mail**. Digite os oito números recebidos e conclua o cadastro na mesma aba para preservar um convite pendente. O reenvio substitui o código anterior.
+
+Em **Esqueci minha senha**, informe o endereço cadastrado, solicite o código e escolha a nova senha. Entre novamente após a alteração. O ambiente Docker de teste recebe as mensagens no [Mailpit local](http://127.0.0.1:8025/).
+
 ## Convites por link
 
 1. Como administrador, selecione o grupo e abra **Acessos → Gerar link → Criar convite**.

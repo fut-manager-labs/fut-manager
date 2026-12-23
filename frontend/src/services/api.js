@@ -38,6 +38,8 @@ export const contasApi = {
   sessao: () => request("/auth/sessao"),
   entrar: (dados) => enviar("/auth/login", dados),
   cadastrar: (dados) => enviar("/auth/cadastro", dados),
+  solicitarCodigo: (email, finalidade) => enviar("/auth/codigo", { email, finalidade }),
+  redefinir: (dados) => enviar("/auth/redefinir", dados),
   sair: () => enviar("/auth/logout"),
 };
 

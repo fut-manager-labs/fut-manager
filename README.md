@@ -2,7 +2,7 @@
 
 O Fut Manager organiza grupos de futebol, do cadastro dos atletas à artilharia. A interface usa React e Vite. A API FastAPI e o menu de terminal compartilham as regras em Python e usam SQLAlchemy para acessar o MySQL.
 
-**Estado do projeto em 21/12/2026** — etapas 1 a 8 implementadas, incluindo [convites por link](frontend/README.md#convites-por-link). A próxima etapa é a preparação da VPS.
+**Estado em 23/12/2026** — etapas 1 a 8 implementadas. A etapa 9 está em preparação. O [guia da VPS](deploy/README.md) descreve o ambiente Docker, o teste de e-mail local e a importação do banco.
 
 ## Retomar o projeto no Windows
 
@@ -38,7 +38,7 @@ O primeiro administrador usa o código local de uso único de `backend/.env.prim
 
 Cada usuário pode criar um grupo próprio e passa a administrá-lo. Em **Acessos**, o administrador pode gerar um link para novos participantes entrarem com permissão de consulta. Depois, pode promover uma pessoa a organizador. O convite preserva o papel de quem já participa do grupo.
 
-Também é possível usar **Adicionar pessoa** para conceder um papel pelo e-mail de uma conta existente. Confirme o endereço com a pessoa, pois a verificação de e-mail ainda está pendente.
+Também é possível usar **Adicionar pessoa** para conceder um papel pelo e-mail de uma conta existente. Com o serviço de e-mail ativo, novos cadastros exigem um código enviado à caixa informada. As contas antigas mantêm seus dados e permissões.
 
 | Ação dentro do grupo | Consulta | Organizador | Administrador |
 | --- | :---: | :---: | :---: |

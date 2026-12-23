@@ -1,4 +1,5 @@
 from datetime import datetime, time
+import os
 from typing import Annotated
 
 from fastapi.concurrency import run_in_threadpool
@@ -8,6 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 import contas
+import email_contas
 import futebol
 from models import Position, Role
 from schemas import (ArtilhariaResposta, GrupoEntrada, VinculoEntrada, AtletaCadastro, AtletaResposta, AtletaEdicao, ExclusaoMultipla,
@@ -17,7 +19,9 @@ from schemas import (ArtilhariaResposta, GrupoEntrada, VinculoEntrada, AtletaCad
 
 IdRota = Annotated[int, Path(gt=0)]
 
-app = FastAPI(title="Fut Manager API")
+email_contas.validar_configuracao()
+app = FastAPI(title="Fut Manager API",
+              openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json")
 app.include_router(contas.router)
 Conta = Annotated[contas.Account, Depends(contas.exigir_conta)]
 

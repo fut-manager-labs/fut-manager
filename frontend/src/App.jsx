@@ -45,7 +45,7 @@ export default function App() {
     navigate("/", { replace: true });
   }, [navigate, setData]);
   useEffect(() => {
-    const expirar = () => setData({ conta: null });
+    const expirar = () => setData((atual) => ({ email_ativo: atual?.email_ativo, conta: null }));
     window.addEventListener("sessao-expirada", expirar);
     return () => window.removeEventListener("sessao-expirada", expirar);
   }, [setData]);
@@ -60,8 +60,9 @@ export default function App() {
     return (
       <Login
         convite={convite}
+        emailAtivo={sessao.data?.email_ativo}
         primeiro={sessao.data?.primeiro_acesso}
-        onLogin={(conta) => setData({ conta })}
+        onLogin={(conta) => setData({ conta, email_ativo: sessao.data?.email_ativo })}
       />
     );
   if (convite)
@@ -77,7 +78,7 @@ export default function App() {
       key={conta.id}
       conta={conta}
       entrada={sessao.data.entrada}
-      aoSair={() => setData({ conta: null })}
+      aoSair={() => setData({ conta: null, email_ativo: sessao.data?.email_ativo })}
     />
   );
 }

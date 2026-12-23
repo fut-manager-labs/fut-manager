@@ -26,6 +26,8 @@ function abrir({
         "/auth/sessao": sessao,
         "/auth/login": conta,
         "/auth/cadastro": conta,
+        "/auth/codigo": { mensagem: "Confira seu e-mail." },
+        "/auth/redefinir": null,
         "/auth/logout": null,
         "/grupos": [{ id: 1, nome: "Terça", papel }],
         "/atletas?grupo_id=1": [{ id: 5, nome: "LIA", posicao: "Linha" }],
@@ -161,6 +163,38 @@ it("administra o acesso de outra pessoa sem permitir autoexclusão", async () =>
 
 const token = "x".repeat(43);
 const convite = "/convite#" + token;
+
+it("confirma o e-mail no cadastro e mantém o convite pendente", async () => {
+  const { user, requests } = abrir({
+    path: convite, sessao: { conta: null, email_ativo: true }, papel: "consulta",
+  });
+  await user.click(await screen.findByText("Criar uma conta"));
+  await user.type(screen.getByLabelText("Nome"), conta.nome);
+  await user.type(screen.getByLabelText("E-mail"), conta.email);
+  await user.click(screen.getByText("Enviar código por e-mail"));
+  await screen.findByText("Confira seu e-mail.");
+  expect(requests.at(-1).body).toEqual({ email: conta.email, finalidade: "cadastro" });
+  await user.type(screen.getByLabelText("Código do e-mail"), "01234567");
+  await user.type(screen.getByLabelText(/^Senha/), "teste07");
+  await user.click(screen.getByText("Criar conta"));
+  expect(await screen.findByLabelText("Grupo ativo")).toHaveValue("2");
+  expect(requests.find((r) => r.route === "/auth/cadastro").body.codigo_email).toBe("01234567");
+});
+
+it("permite redefinir a senha e exige novo login", async () => {
+  const { user, requests } = abrir({ sessao: { conta: null, email_ativo: true } });
+  await user.click(await screen.findByText("Esqueci minha senha"));
+  await user.type(screen.getByLabelText("E-mail"), conta.email);
+  await user.click(screen.getByText("Enviar código por e-mail"));
+  await screen.findByText("Confira seu e-mail.");
+  expect(requests.at(-1).body.finalidade).toBe("recuperacao");
+  await user.type(screen.getByLabelText("Código do e-mail"), "12345678");
+  await user.type(screen.getByLabelText(/^Nova senha/), "teste07");
+  await user.click(screen.getByText("Salvar nova senha"));
+  await screen.findByText("Senha atualizada. Entre com a nova senha.");
+  expect(requests.at(-1).route).toBe("/auth/redefinir");
+  expect(screen.getByLabelText(/^Senha/)).toHaveValue("");
+});
 
 it("gera, copia e revoga o convite do grupo ativo", async () => {
   const { user, requests } = abrir({ path: "/acessos" });

@@ -1,6 +1,6 @@
 # Planejamento do Fut Manager
 
-**Atualizado em 21/12/2026.** As etapas 1 a 8 estão implementadas. A próxima entrega é a preparação da VPS.
+**Atualizado em 23/12/2026.** As etapas 1 a 8 estão implementadas. A etapa 9 está em andamento.
 
 | Etapa | Entrega | Estado |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | 6 | Participação, placar, gols, assistências e avaliações | Concluída |
 | 7 | Artilharia por gols e vitórias | Concluída |
 | 8 | Convites por link | Concluída |
-| 9 | Deploy na VPS | Próxima |
+| 9 | Deploy na VPS | Em preparação |
 
 A [documentação principal](README.md) reúne os comandos de inicialização e testes.
 
@@ -82,6 +82,13 @@ da posição na data de cada sorteio. Nenhuma migração de banco é necessária
 
 ## Etapa 9 — deploy na VPS
 
-Configurar verificação de e-mail, recuperação de senha, limites de tentativas, domínio, HTTPS,
-proxy do frontend/API, credenciais de produção, banco e backups. Validar restauração,
-reinício dos serviços e controle de acesso antes de disponibilizar o endereço público.
+- [x] Preparar imagens do React e da API, MySQL isolado, proxy Caddy e configuração de HTTPS.
+- [x] Implementar códigos para novos cadastros, recuperação de senha e limites de tentativas.
+- [x] Testar o envio com Mailpit e restaurar uma cópia do banco local em ambiente isolado.
+- [ ] Validar o acesso SSH, a disponibilidade de portas e o proxy da VPS.
+- [ ] Autorizar o remetente, configurar segredos de produção e confirmar a entrega real.
+- [ ] Importar o banco local, validar os acessos e publicar com HTTPS.
+- [ ] Configurar backups recorrentes fora da VPS, testar restauração e conferir a retomada dos serviços.
+- [ ] Testar o convite compartilhado por WhatsApp em outro aparelho após o deploy.
+
+Consulte o [guia de implantação](deploy/README.md).

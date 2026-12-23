@@ -1,0 +1,82 @@
+name: fut-manager
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: fut_manager
+      MYSQL_USER: fut
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Configure DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Configure MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u fut fut_manager -e "SELECT 1"']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    networks: [database]
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        python prepare_db.py
+        exec uvicorn main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'
+    environment:
+      APP_ENV: production
+      COOKIE_SECURE: "1"
+      FIRST_ACCESS_FILE: /state/primeiro-acesso
+      DB_HOST: db
+      DB_NAME: fut_manager
+      DB_USER: fut
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      EMAIL_ENABLED: "1"
+      EMAIL_SECRET: ${EMAIL_SECRET:?Configure EMAIL_SECRET}
+      SMTP_HOST: ${SMTP_HOST:?Configure SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_FROM: ${SMTP_FROM:?Configure SMTP_FROM}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      OUTLOOK_CLIENT_ID: ${OUTLOOK_CLIENT_ID:-}
+      OUTLOOK_CACHE: /state/outlook.json
+    volumes:
+      - state:/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/auth/sessao', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [database, proxy]
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Configure SITE_ADDRESS}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [proxy]
+
+networks:
+  database:
+    internal: true
+  proxy:
+
+volumes:
+  mysql:
+  state:
+  caddy_data:
+  caddy_config:

@@ -1,5 +1,6 @@
 """Instala contas e prepara o acesso inicial sem alterar tabelas esportivas."""
 import hashlib
+import os
 from pathlib import Path
 import secrets
 
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from db import Base, engine
 from models import Account, GroupAccess, LoginSession, FirstAccess, FootballGroup
 
-CODE_FILE = Path(__file__).with_name('.env.primeiro-acesso')
+CODE_FILE = Path(os.getenv('FIRST_ACCESS_FILE', Path(__file__).with_name('.env.primeiro-acesso')))
 
 
 def migrate(bind, code_file=CODE_FILE):

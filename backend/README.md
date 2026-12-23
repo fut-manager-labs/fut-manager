@@ -1,6 +1,6 @@
 # Fut Manager — backend
 
-A API FastAPI e o menu de terminal usam as regras de `futebol.py` e `contas.py`. O SQLAlchemy mapeia 15 tabelas no MySQL. Para iniciar um ambiente já configurado, consulte o [guia de retomada](../README.md#retomar-o-projeto-no-windows).
+A API FastAPI e o menu de terminal usam as regras de `futebol.py` e `contas.py`. O SQLAlchemy mapeia 16 tabelas no MySQL. Para iniciar um ambiente já configurado, consulte o [guia de retomada](../README.md#retomar-o-projeto-no-windows).
 
 ## Preparar o ambiente
 
@@ -66,6 +66,7 @@ Este procedimento pressupõe as tabelas esportivas originais. Faça backup, paus
 .\.venv\Scripts\python.exe migrate_membership.py
 .\.venv\Scripts\python.exe migrate_matches.py
 .\.venv\Scripts\python.exe migrate_invites.py
+.\.venv\Scripts\python.exe migrate_email.py
 .\.venv\Scripts\python.exe check_db.py
 ```
 
@@ -92,11 +93,22 @@ A migração adiciona `accounts`, `group_access`, `login_sessions` e `first_acce
 - `consulta` permite leitura dos dados esportivos. `organizador` também edita e cadastra atletas, organiza times e registra jogos e avaliações. Vincular atletas exige permissão de escrita na origem e no destino. `administrador` também pode excluir registros, renomear grupos e gerir acessos.
 - A API responde com 401 para sessão ausente ou expirada, 403 para papel insuficiente e 404 para grupo sem vínculo. O menu exige login e consulta o papel antes de executar cada opção.
 
-Use o proxy do Vite em desenvolvimento e faça as chamadas de escrita na mesma origem. No Swagger, autentique-se com `POST /auth/login` antes de usar as rotas protegidas. Antes de publicar na VPS, configure HTTPS, `COOKIE_SECURE=1`, limites de tentativas, validação de e-mail e recuperação de senha.
+Use o proxy do Vite em desenvolvimento e faça as chamadas de escrita na mesma origem. No Swagger, autentique-se com `POST /auth/login` antes de usar as rotas protegidas. O Compose de produção desativa a documentação pública.
+
+## Verificação e recuperação
+
+Na atualização da etapa 8, faça backup, execute `migrate_email.py` e confira o banco. A tabela `email_challenges` contém um resumo autenticado do código por endereço e finalidade, com validade de 15 minutos, cinco erros permitidos e uso único. O reenvio substitui o código anterior.
+
+- `GET /auth/sessao` informa `email_ativo`. O desenvolvimento convencional mantém a opção desligada por padrão. O [Compose](../deploy/README.md) exige e-mail em produção.
+- `POST /auth/codigo` recebe `email` e `finalidade` (`cadastro` ou `recuperacao`). A resposta 202 é genérica. O envio ocorre em segundo plano.
+- Com o envio habilitado, inclua `codigo_email` no cadastro. O primeiro administrador ainda precisa do código de instalação.
+- `POST /auth/redefinir` recebe `email`, `senha` e `codigo_email`. Uma troca bem-sucedida invalida todas as sessões da conta e exige novo login.
+
+Em 15 minutos, o limite por e-mail é de 4 pedidos de código, 10 logins, 10 redefinições e 12 cadastros. O limite por IP é cinco vezes o respectivo valor. A API devolve 429 com `Retry-After`. Os contadores ficam em memória e reiniciam com o processo. Use uma instância com um worker até haver armazenamento compartilhado.
 
 ## Convites por link
 
-Para atualizar a partir da etapa 7, aplique apenas `migrate_invites.py`, execute `check_db.py` e reinicie a API. A migração cria `group_invites` e pode ser repetida sem invalidar convites.
+A migração `migrate_invites.py` cria `group_invites` e pode ser repetida sem invalidar convites.
 
 | Método | Rota | Comportamento |
 | --- | --- | --- |
@@ -270,7 +282,7 @@ Para testar o fluxo: cadastre atletas, sorteie dois times, confirme a gravação
 .\.venv\Scripts\python.exe check_db.py
 ```
 
-O comando executa `SELECT 1`, consulta `SELECT DATABASE()` e inspeciona as 15 tabelas mapeadas. Verifica colunas, tipos, nulabilidade, valores padrão, autoincremento e chaves primárias e estrangeiras. Aceita tabelas extras e relata colunas extras nas tabelas mapeadas. Retorna código `0` no sucesso ou `1` para falhas e divergências. A verificação é somente leitura.
+O comando executa `SELECT 1`, consulta `SELECT DATABASE()` e inspeciona as 16 tabelas mapeadas. Verifica colunas, tipos, nulabilidade, valores padrão, autoincremento e chaves primárias e estrangeiras. Aceita tabelas extras e relata colunas extras nas tabelas mapeadas. Retorna código `0` no sucesso ou `1` para falhas e divergências. A verificação é somente leitura.
 
 ## Testes sem MySQL
 
