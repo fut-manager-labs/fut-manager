@@ -19,14 +19,14 @@ O banco Docker de teste é independente do MySQL do Windows. Para pausar apenas 
 
 ## Antes da publicação
 
-1. Verifique o domínio, DNS IPv4 e IPv6, firewall, espaço em disco, acesso SSH e serviços já em execução. Se houver um proxy nas portas 80 e 443, integre o site ao proxy existente em vez de iniciar outro nessas portas. O exemplo público pressupõe as portas livres.
+1. Verifique o domínio, DNS IPv4 e IPv6, firewall, espaço em disco, acesso SSH e serviços já em execução. Se o Caddy já recebe conexões em 80 e 443, use [Caddy no Ubuntu](#caddy-no-ubuntu). O arquivo `compose.public.yaml` pressupõe essas portas livres.
 2. Coloque a versão revisada do código no servidor. Use `umask 077`, copie `deploy/.env.example` para `deploy/.env` apenas na primeira instalação e restrinja o arquivo ao operador. Use valores distintos e aleatórios para as duas senhas do MySQL e `EMAIL_SECRET`. Gere cada um com `openssl rand -hex 32`. Não reutilize segredos do ambiente local.
 3. Configure o domínio em `SITE_ADDRESS` e o remetente. O Compose público mantém a documentação da API desativada, exige cookies seguros e confirma o endereço de novos cadastros. A API confia nos cabeçalhos do proxy dentro da rede Docker. Não publique a porta 8000 nem a 3306.
 4. Revise os endereços das contas antigas, especialmente administradores, antes de habilitar a recuperação. Quem controlar a caixa cadastrada poderá redefinir a senha. Convites antigos podem ser revogados e substituídos antes da divulgação.
 5. Valide a configuração sem imprimir segredos e monte as imagens.
 
 ```sh
-docker compose --env-file deploy/.env -f compose.yaml -f compose.public.yaml config --quiet
+docker compose --env-file deploy/.env -f compose.yaml config --quiet
 docker compose --env-file deploy/.env -f compose.yaml build
 ```
 
@@ -54,7 +54,30 @@ docker compose --env-file deploy/.env -f compose.yaml exec -T api python check_d
 
 O script aceita um dump confiável da etapa 8 ou 9 em banco vazio, descarta sessões e códigos temporários no destino e prepara as 16 tabelas. Se falhar, mantenha o site fechado e investigue antes de repetir. Compare contagens de contas, permissões, atletas, grupos, times e partidas com a origem. Confirme o envio de códigos a uma caixa controlada pelo operador antes de abrir o cadastro.
 
-## Publicação, cópias e retorno
+## Caddy no Ubuntu
+
+Use este modo depois de importar o banco e validar a configuração de produção. Preserve os sites e as portas dos outros projetos. Use somente o arquivo adicional `compose.host-caddy.yaml`. Não combine com os arquivos local ou público.
+
+1. Confira `systemctl cat caddy` para identificar o arquivo ativo. Confirme que as portas 8081 e 8082 estão livres. Se trocar uma porta, ajuste o Compose e o bloco do Caddy juntos.
+
+```sh
+ss -ltn '( sport = :8081 or sport = :8082 )'
+docker compose --env-file deploy/.env -f compose.yaml -f compose.host-caddy.yaml config --quiet
+docker compose --env-file deploy/.env -f compose.yaml -f compose.host-caddy.yaml up -d --wait
+curl -fsSI http://127.0.0.1:8081/atletas
+curl -fsS http://127.0.0.1:8082/auth/sessao
+```
+
+2. O frontend e a API escutam apenas no loopback do servidor. O Caddy do Ubuntu recebe HTTPS e encaminha `/api/*` diretamente para a API, retirando o prefixo uma vez. Isso preserva a origem HTTPS usada na validação de login e o endereço do cliente. Não abra as portas 8081, 8082 ou 3306 no firewall.
+3. Faça uma cópia do Caddyfile ativo. Adicione o conteúdo de [fut-manager.caddy](fut-manager.caddy) em um novo bloco no nível principal ou importe o arquivo conforme o padrão da VPS. Substitua `futmanager.example.com` pelo domínio real. Preserve todos os outros blocos. O exemplo abaixo usa o caminho padrão.
+
+```sh
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && systemctl reload caddy
+```
+
+4. Confira o HTTPS dos dois sites e a resposta de `/api/auth/sessao` no domínio novo. Teste uma gravação autenticada. Se houver falha, restaure a cópia, valide e recarregue. Mantenha o serviço dos outros projetos em execução.
+
+## Publicação com portas 80 e 443 livres
 
 Com contas, autorização e dados conferidos, publique apenas o Caddy. Ele solicita certificados para o domínio público. Confirme a emissão do certificado e o redirecionamento de HTTP para HTTPS.
 
@@ -63,6 +86,8 @@ docker compose --env-file deploy/.env -f compose.yaml -f compose.public.yaml up 
 sh deploy/backup.sh
 ```
 
-Teste login, troca de grupo, proibição de edição para consulta, recuperação, reinício e convite por WhatsApp em outro aparelho. Programe o backup diário em uma conta com acesso ao Docker e mantenha cópias cifradas fora da VPS. Teste a restauração em um projeto isolado antes de depender do backup. Evite comandos que removem volumes.
+## Validação e cópias em ambos os modos
+
+Teste login, troca de grupo, proibição de edição para consulta, recuperação, reinício e convite por WhatsApp em outro aparelho. Programe `sh deploy/backup.sh` diariamente em uma conta com acesso ao Docker e mantenha cópias cifradas fora da VPS. Teste a restauração em um projeto isolado antes de depender do backup. Evite comandos que removem volumes.
 
 Em caso de falha, interrompa o acesso externo, preserve um dump do estado atual e retorne à versão revisada anterior. Se a estrutura não for compatível, restaure o dump anterior em um volume novo e valide os dados antes de redirecionar o tráfego.
